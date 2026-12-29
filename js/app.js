@@ -5,6 +5,7 @@ import { formatScore, isError, LABELS, winPercent } from './score.js';
 import { explain } from './explain.js';
 import { loadOpenings } from './openings.js';
 import { startEngines } from './loader.js';
+import { askForThreads } from './threads.js';
 import { phrase, tile, tileMarkup, title } from './labels.js';
 import { estimator, reviewClock, timeLeft } from './eta.js';
 
@@ -197,6 +198,22 @@ $('file').addEventListener('change', async () => {
   showError(null);
   readInput();
 });
+// The next game starts with the setting used for the last one, also on a later visit.
+const PRESET_KEY = 'preset';
+function rememberPreset(name) {
+  try {
+    localStorage.setItem(PRESET_KEY, name);
+  } catch { /* Storage is blocked. The choice still lasts until the page closes. */ }
+}
+function restorePreset() {
+  try {
+    const name = localStorage.getItem(PRESET_KEY);
+    const input = [...$('form').elements.preset].find((i) => i.value === name);
+    if (input) input.checked = true;
+  } catch { /* Keep the default. */ }
+}
+restorePreset();
+
 $('form').addEventListener('submit', (event) => {
   event.preventDefault();
   // The game list is already up to date here. Rebuilding it would reset the choice.
@@ -207,7 +224,9 @@ $('form').addEventListener('submit', (event) => {
     const [white, black] = [ratingIn(RATING.w.value), ratingIn(RATING.b.value)];
     if (Number.isNaN(white)) return showRatingError('w');
     if (Number.isNaN(black)) return showRatingError('b');
-    start(withRatings(game, { white, black, site: $('rating-site').value }), new FormData($('form')).get('preset'));
+    const preset = new FormData($('form')).get('preset');
+    rememberPreset(preset);
+    start(withRatings(game, { white, black, site: $('rating-site').value }), preset);
   } catch (err) {
     if (!(err instanceof PgnError)) console.error(err);
     showError(err instanceof PgnError ? err.message : 'This game could not be read.');
@@ -986,3 +1005,5 @@ function render() {
 
 buildBoard();
 preview();
+
+askForThreads(() => state.run === null && !$('pgn').value.trim());
