@@ -100,6 +100,8 @@ export function parseGame(pgn) {
     uci: m.from + m.to + (m.promotion ?? ''),
     from: m.from,
     to: m.to,
+    captured: m.captured,
+    promotion: m.promotion,
     color: m.color,
     moveNumber: Number(m.before.split(' ')[5]),
     fenBefore: m.before,

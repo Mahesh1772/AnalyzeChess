@@ -18,30 +18,54 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 ## How a review works
 
 1. `js/pgn.js` reads the PGN and lists every position.
-2. `js/review.js` searches each position, with several copies of Stockfish sharing the work.
-3. Wherever the score moved, the positions on both sides of the move are searched again with four times the effort.
-   This catches errors the first pass was too shallow to see.
-4. `js/score.js` turns scores into winning chances. The drop decides the label, and the drops combine into accuracy.
+2. `js/review.js` goes over the game three times, with several copies of Stockfish sharing the work:
+   a **draft** in a few seconds, a full **scan** that starts with the most eventful moments, and a **recheck** with
+   four times the effort wherever the score moved.
+3. `js/score.js` turns engine scores into winning chances. The chances a move gave away decide its label and the accuracy.
+4. `js/tactics.js` checks whether a piece was really sacrificed, and whether a move was an obvious one.
 5. `js/explain.js` writes the reasons, using only what the engine's lines show (mates, material won or lost).
 
-| Drop in winning chances | Label |
+### Labels
+
+The cutoffs are the ones [chess.com publishes](https://support.chess.com/en/articles/8572705):
+
+| Winning chances lost | Label |
 | --- | --- |
-| under 2 points | Excellent (Best if it is the engine's first choice) |
+| none (the engine's first choice) | Best |
+| under 2 points | Excellent |
 | 2 to 5 | Good |
 | 5 to 10 | Inaccuracy |
-| 10 to 15 | Mistake |
-| 15 or more | Blunder |
+| 10 to 20 | Mistake |
+| 20 or more | Blunder |
 
-Allowing or missing a forced mate has its own rules. The cutoffs, mate rules and accuracy formula follow Lichess.
-Chess.com does not publish its formula, so its accuracy numbers will differ.
+- **Brilliant**: a sound piece sacrifice, when the player is not in a bad position and was not winning anyway.
+- **Great**: the one move that keeps or changes the result, unless it was obvious (a recapture, a free piece, leaving check).
+- **Miss**: the opponent slipped, or there was a forced mate, and the player let the chance go without ending up worse.
 
-The three settings are in `PRESETS` in `js/review.js`. The numbers are engine nodes per position:
+Chess.com describes these three only in words, so the exact rules here are our own reading of them.
+Its "Tricky" label is not included.
 
-| Setting | Engine | First pass | Second look |
-| --- | --- | --- | --- |
-| Quick | compact | 250,000 | 1 million |
-| Thorough | compact | 1 million | 4 million |
-| Maximum | full strength | 1.5 million | 6 million |
+### Winning chances depend on rating
+
+Chess.com says its winning chances depend on the player's rating, but does not publish the numbers. The curves in
+`js/score.js` were fitted to the results of 71,960 analysed Lichess games from September 2025. For example, a lead of
+three pawns scored about 59% for players under 900 and 73% for players over 2300. Without ratings in the PGN, a 1500
+Lichess rating is assumed. The conversion between chess.com and Lichess ratings is a rough estimate.
+
+### Accuracy
+
+Fitted to the accuracy chess.com reports for public games. Over 88 such games it lands about 5 points away on average,
+so treat it as close, not identical.
+
+### Settings
+
+They are in `PRESETS` in `js/review.js`. The numbers are engine nodes per position:
+
+| Setting | Engine | Draft | Scan | Recheck |
+| --- | --- | --- | --- | --- |
+| Quick | compact | 50,000 | 250,000 | 1 million |
+| Thorough | compact | 80,000 | 1 million | 4 million |
+| Maximum | full strength | 80,000 | 1.5 million | 6 million |
 
 The compact engine is in this repo. The full-strength one is 95 MB, so it is downloaded from unpkg the first time it is
 used, checked against a known fingerprint, and kept by the browser.
@@ -52,12 +76,12 @@ used, checked against a known fingerprint, and kept by the browser.
 node --test
 ```
 
-This needs Node.js, but has nothing to install. `test/review.test.js` runs the real engine and takes about 20 seconds.
+This needs Node.js, but has nothing to install. `test/review.test.js` runs the real engine and takes about half a minute.
 
 ## Not included yet
 
 - Trying your own moves on the board
-- "Brilliant" and "Great" labels
+- The "Tricky" label
 - Importing games by username
 - Chess960 and other variants
 

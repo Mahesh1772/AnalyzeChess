@@ -9,14 +9,14 @@ import { startEngines } from './loader.js';
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
 const TITLES = {
-  book: 'Book', best: 'Best', excellent: 'Excellent', good: 'Good', forced: 'Forced',
+  brilliant: 'Brilliant', great: 'Great', miss: 'Miss', book: 'Book', best: 'Best', excellent: 'Excellent', good: 'Good', forced: 'Forced',
   inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
 };
 const PHRASE = {
-  book: 'is a book move', best: 'is the best move', excellent: 'is an excellent move', good: 'is a good move',
+  brilliant: 'is brilliant', great: 'is a great move', miss: 'is a miss', book: 'is a book move', best: 'is the best move', excellent: 'is an excellent move', good: 'is a good move',
   forced: 'is forced', inaccuracy: 'is an inaccuracy', mistake: 'is a mistake', blunder: 'is a blunder',
 };
-const GLYPH = { inaccuracy: '?!', mistake: '?', blunder: '??' };
+const GLYPH = { brilliant: '!!', great: '!', inaccuracy: '?!', miss: '\u00d7', mistake: '?', blunder: '??' };
 const SAMPLE = `[Event "Paris Opera"]
 [Date "1858.??.??"]
 [White "Paul Morphy"]
@@ -159,6 +159,7 @@ async function start(game, presetName) {
     await review({
       game,
       engines: set.engines,
+      draft: preset.draft,
       nodes: preset.nodes,
       recheck: preset.recheck,
       isBook: book?.has,
@@ -168,12 +169,14 @@ async function start(game, presetName) {
         state.evals = update.evals;
         state.moves = update.moves;
         state.accuracy = update.accuracy ?? null;
-        if (update.phase === 'scan') {
-          setProgress(`Checked ${update.done} of ${update.total} positions`, update.done / update.total);
+        if (update.phase === 'draft') {
+          setProgress(`Drafting the review, ${update.done} of ${update.total} positions`, update.progress);
+        } else if (update.phase === 'scan') {
+          setProgress(`Checked ${update.done} of ${update.total} positions. Labels may still change.`, update.progress);
         } else if (update.phase === 'recheck') {
           setProgress(
             `Taking a deeper look at the key moments, ${update.done} of ${update.total}. Labels may still change.`,
-            update.done / update.total,
+            update.progress,
           );
         } else {
           state.status = 'done';
@@ -293,8 +296,8 @@ function renderBoard() {
   });
   const shapes = [];
   const move = state.moves[at - 1];
-  if (move && isError(move.label)) {
-    shapes.push({ orig: move.best.slice(0, 2), dest: move.best.slice(2, 4), brush: 'green' });
+  if (move && GLYPH[move.label]) {
+    if (isError(move.label)) shapes.push({ orig: move.best.slice(0, 2), dest: move.best.slice(2, 4), brush: 'green' });
     shapes.push({ orig: ply.to, customSvg: { html: badge(move.label), center: 'orig' } });
   }
   board.setAutoShapes(shapes);

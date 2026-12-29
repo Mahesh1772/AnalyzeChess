@@ -13,6 +13,9 @@
   --white-side: #f7f9fb;
   --black-side: #34414f;
 
+  --brilliant: light-dark(#0b6b74, #5fd0d8);
+  --great: light-dark(#2f5fa8, #93b8f2);
+  --miss: light-dark(#a3355f, #f592b4);
   --book: light-dark(#6b5a48, #c9b397);
   --best: light-dark(#1e6e48, #74cd9f);
   --excellent: var(--best);
@@ -164,6 +167,9 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #ffffff
 .line-moves [aria-current="true"], #moves [aria-current="true"] { background: var(--accent); color: var(--on-accent); }
 
 .book, .key.book { color: var(--book); }
+.brilliant { color: var(--brilliant); }
+.great { color: var(--great); }
+.miss { color: var(--miss); }
 .best { color: var(--best); }
 .excellent { color: var(--excellent); }
 .good { color: var(--good); }
@@ -183,6 +189,7 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #ffffff
   border: 2px solid var(--white-side); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 #graph .dot.inaccuracy { background: #d99a00; }
+#graph .dot.miss { background: #d14d80; }
 #graph .dot.mistake { background: #e0661b; }
 #graph .dot.blunder { background: #cf2b3a; }
 #graph .cursor { position: absolute; inset: 0 auto; width: 2px; margin-left: -1px; background: #4a90dd; pointer-events: none; }

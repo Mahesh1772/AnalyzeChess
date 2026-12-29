@@ -1,34 +1,90 @@
 // Turning engine scores into win chances, move labels and accuracy.
 //
-// The win-chance curve, the 5 / 10 / 15 point cutoffs, the mate rules and the
-// accuracy formulas follow Lichess (lila: AccuracyPercent.scala, Advice.scala;
-// scalachess: eval.scala).
+// Labels use the "expected points" cutoffs chess.com publishes: how much of
+// your winning chances a move gave away, where the chances depend on your
+// rating as well as the engine score.
+// https://support.chess.com/en/articles/8572705
+//
+// Chess.com does not publish the curve itself, so ours was measured: see CURVES.
 //
 // Scores are always from White's side:
 //   { cp: 35 }     White is better by 0.35 pawns
 //   { mate: 3 }    White mates in 3   ({ mate: -3 }: Black mates in 3)
 //   { mated: 'b' } Black has been checkmated on the board
 
-const CP_CEILING = 1000;
+export const LABELS = [
+  'brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced',
+  'inaccuracy', 'miss', 'mistake', 'blunder',
+];
+const ERRORS = new Set(['inaccuracy', 'miss', 'mistake', 'blunder']);
+export const isError = (label) => ERRORS.has(label);
 
-export const LABELS = ['book', 'best', 'excellent', 'good', 'forced', 'inaccuracy', 'mistake', 'blunder'];
-export const isError = (label) => label === 'inaccuracy' || label === 'mistake' || label === 'blunder';
+/** Winning chances lost (0 to 100) at which each label starts. */
+export const CUTOFFS = { good: 2, inaccuracy: 5, mistake: 10, blunder: 20 };
 
-const chances = (cp) => 2 / (1 + Math.exp(-0.00368208 * cp)) - 1;
+// Accuracy: how fast it falls, and the most one move can cost.
+const DECAY = 0.09;
+const MAX_LOSS = 39;
+
+// A forced mate counts as this many centipawns.
+const CEILING = 1500;
+
+// How steeply an advantage turns into points, by Lichess rating. Fitted to the
+// results of 71,960 analysed Lichess games from September 2025 (3+0 or slower,
+// players within 150 points). Stronger players convert the same lead more often.
+const CURVES = [
+  [786, 0.00198], [1010, 0.00219], [1205, 0.00245], [1405, 0.00277], [1598, 0.00304],
+  [1797, 0.00335], [1991, 0.00343], [2187, 0.0037], [2447, 0.0038],
+];
+const UNKNOWN_RATING = 1500;
+/** Used where no player is involved, such as the evaluation bar. */
+export const DEFAULT_CURVE = 0.00368;
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+export function curveForRating(rating) {
+  if (rating <= CURVES[0][0]) return CURVES[0][1];
+  for (let i = 1; i < CURVES.length; i++) {
+    const [r0, k0] = CURVES[i - 1];
+    const [r1, k1] = CURVES[i];
+    if (rating <= r1) return k0 + ((k1 - k0) * (rating - r0)) / (r1 - r0);
+  }
+  return CURVES.at(-1)[1];
+}
+
+/** Chess.com ratings run about 400 lower than Lichess for newer players, evening out near 2500. */
+const toLichess = (rating) => rating + clamp((400 * (2500 - rating)) / 1500, 0, 400);
+
+/** One curve per player, from the ratings in the PGN. */
+export function curvesFor(headers) {
+  const read = (tag) => {
+    const n = Number.parseInt(headers[tag], 10);
+    return n >= 100 && n <= 4000 ? n : null;
+  };
+  const white = read('WhiteElo');
+  const black = read('BlackElo');
+  const onLichess = /lichess/i.test(`${headers.Site ?? ''} ${headers.Event ?? ''}`);
+  const curve = (own, other) => {
+    const rating = own ?? other;
+    if (rating === null) return curveForRating(UNKNOWN_RATING);
+    return curveForRating(onLichess ? rating : toLichess(rating));
+  };
+  return { w: curve(white, black), b: curve(black, white) };
+}
 
 /** Centipawns with mates pinned to the ceiling, White's side. */
 export function asCp(score) {
-  if (score.mated) return score.mated === 'b' ? CP_CEILING : -CP_CEILING;
-  if (score.mate !== undefined) return score.mate > 0 ? CP_CEILING : -CP_CEILING;
-  return clamp(score.cp, -CP_CEILING, CP_CEILING);
+  if (score.mated) return score.mated === 'b' ? CEILING : -CEILING;
+  if (score.mate !== undefined) return score.mate > 0 ? CEILING : -CEILING;
+  return clamp(score.cp, -CEILING, CEILING);
 }
 
 /** White's winning chances, 0 to 100. */
-export const winPercent = (score) => 50 + 50 * chances(asCp(score));
+export const winPercent = (score, curve = DEFAULT_CURVE) => 100 / (1 + Math.exp(-curve * asCp(score)));
 
 /** The same number seen by one side. */
-export const winFor = (score, color) => (color === 'w' ? winPercent(score) : 100 - winPercent(score));
+export const winFor = (score, color, curve = DEFAULT_CURVE) =>
+  color === 'w' ? winPercent(score, curve) : 100 - winPercent(score, curve);
 
 /** Who has a forced mate: 'w', 'b' or null. */
 export function mateFor(score) {
@@ -37,89 +93,61 @@ export function mateFor(score) {
   return null;
 }
 
-const cpFor = (score, color) => (score.cp === undefined ? 0 : color === 'w' ? score.cp : -score.cp);
-
 /** Percentage points of winning chances the move gave away. Never negative. */
-export function lossOf(before, after, color) {
-  return Math.max(0, winFor(before, color) - winFor(after, color));
-}
-
-/** Label for one move. `before` and `after` are the scores around it. */
-export function classify({ before, after, color, isBest, isBook, legalMoves }) {
-  const loss = lossOf(before, after, color);
-  const byLoss = labelFromScores(before, after, color);
-  if (after.mated && after.mated !== color) return { label: 'best', loss: 0 };
-  // An opening line only counts as book while it holds up.
-  if (isBook && !byLoss) return { label: 'book', loss };
-  if (legalMoves === 1) return { label: 'forced', loss: 0 };
-  if (isBest) return { label: 'best', loss: 0 };
-  if (byLoss) return { label: byLoss, loss };
-  return { label: loss < 2 ? 'excellent' : 'good', loss };
-}
-
-function labelFromScores(before, after, color) {
-  const had = mateFor(before);
-  const has = mateFor(after);
-  const other = color === 'w' ? 'b' : 'w';
-  if (!had && has === other) {
-    // Walked into a forced mate. Matters less if the game was already lost.
-    const cp = cpFor(before, color);
-    return cp < -999 ? 'inaccuracy' : cp < -700 ? 'mistake' : 'blunder';
-  }
-  if (had === color && has !== color) {
-    // Let a forced mate slip. Matters less if still completely winning.
-    const cp = has ? -Infinity : cpFor(after, color);
-    return cp > 999 ? 'inaccuracy' : cp > 700 ? 'mistake' : 'blunder';
-  }
-  if (had || has) return null;
-  const drop = (chances(cpFor(before, color)) - chances(cpFor(after, color))) * 50;
-  if (drop >= 15) return 'blunder';
-  if (drop >= 10) return 'mistake';
-  if (drop >= 5) return 'inaccuracy';
-  return null;
-}
-
-/** Accuracy of a single move, 0 to 100, from the mover's win chances around it. */
-export function moveAccuracy(winBefore, winAfter) {
-  if (winAfter >= winBefore) return 100;
-  const raw = 103.1668100711649 * Math.exp(-0.04354415386753951 * (winBefore - winAfter)) - 3.166924740191411;
-  return clamp(raw + 1, 0, 100);
-}
-
-const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
-function deviation(xs) {
-  const m = mean(xs);
-  return Math.sqrt(mean(xs.map((x) => (x - m) ** 2)));
+export function lossOf(before, after, color, curve = DEFAULT_CURVE) {
+  return Math.max(0, winFor(before, color, curve) - winFor(after, color, curve));
 }
 
 /**
- * Accuracy for both players over a whole game.
- * `scores` holds every position from the start to the end (moves + 1 entries).
- * Moves in sharp stretches of the game weigh more, as on Lichess.
+ * Label for one move. `before` and `after` are the scores around it.
+ *   second     score after the runner-up move, if there was one
+ *   foeLoss    winning chances the opponent gave away on the move before
+ *   obvious    the move answers check, takes back, or takes something for free
+ *   sacrifice  the move really offers a piece
  */
-export function gameAccuracy(scores, firstColor = 'w') {
-  const wins = scores.map(winPercent);
-  const moves = wins.length - 1;
-  if (moves < 1) return { w: null, b: null };
-  const size = clamp(Math.floor(moves / 10), 2, 8);
-  const windows = [];
-  for (let i = 0; i < Math.min(size, wins.length) - 2; i++) windows.push(wins.slice(0, size));
-  for (let i = 0; i + size <= wins.length; i++) windows.push(wins.slice(i, i + size));
+export function classify({
+  before, after, color, curve = DEFAULT_CURVE, isBest, isBook, legalMoves,
+  second = null, foeLoss = 0, obvious = false, sacrifice = false,
+}) {
+  const loss = lossOf(before, after, color, curve);
+  if (after.mated && after.mated !== color) return { label: 'best', loss: 0 };
+  // An opening line only counts as book while it holds up.
+  if (isBook && loss < CUTOFFS.inaccuracy) return { label: 'book', loss };
+  if (legalMoves === 1) return { label: 'forced', loss: 0 };
 
-  const rows = { w: [], b: [] };
-  for (let i = 0; i < moves; i++) {
-    const color = (i % 2 === 0) === (firstColor === 'w') ? 'w' : 'b';
-    const [a, b] = color === 'w' ? [wins[i], wins[i + 1]] : [100 - wins[i], 100 - wins[i + 1]];
-    rows[color].push({ acc: moveAccuracy(a, b), weight: clamp(deviation(windows[i]), 0.5, 12) });
+  const now = winFor(after, color, curve);
+  const otherwise = second ? winFor(second, color, curve) : null;
+  if ((isBest || loss < CUTOFFS.good) && otherwise !== null) {
+    // Neither label applies if any sensible move was winning anyway.
+    const mattered = otherwise < 85;
+    if (sacrifice && mattered && now >= 50) return { label: 'brilliant', loss: isBest ? 0 : loss };
+    const gap = winFor(before, color, curve) - otherwise;
+    if (isBest && mattered && !obvious && gap >= CUTOFFS.mistake && now >= 45) return { label: 'great', loss: 0 };
   }
-  const total = (list) => {
-    if (!list.length) return null;
-    const weighted =
-      list.reduce((s, r) => s + r.acc * r.weight, 0) / list.reduce((s, r) => s + r.weight, 0);
-    const harmonic = list.length / list.reduce((s, r) => s + 1 / Math.max(1, r.acc), 0);
-    return (weighted + harmonic) / 2;
+  if (isBest) return { label: 'best', loss: 0 };
+  if (loss < CUTOFFS.good) return { label: 'excellent', loss };
+  if (loss < CUTOFFS.inaccuracy) return { label: 'good', loss };
+  if (loss < CUTOFFS.mistake) return { label: 'inaccuracy', loss };
+  // A chance let go, rather than damage done: the opponent had slipped (or mate
+  // was there to be found) and the player is no worse than before the slip.
+  const chance = foeLoss >= CUTOFFS.mistake || mateFor(before) === color;
+  if (chance && now >= 45) return { label: 'miss', loss };
+  return { label: loss < CUTOFFS.blunder ? 'mistake' : 'blunder', loss };
+}
+
+/**
+ * Accuracy, 0 to 100, for each player: 100 for perfect play, falling with the
+ * average winning chances lost per move. The rate and the cap were fitted to
+ * the accuracy chess.com itself reports for a sample of public reviewed games.
+ * On games left out of the fit it lands about 5 points from chess.com's number.
+ */
+export function gameAccuracy(moves, colors) {
+  const total = (color) => {
+    const losses = moves.filter((m, i) => m && colors[i] === color).map((m) => Math.min(m.loss, MAX_LOSS));
+    if (!losses.length) return null;
+    return 100 * Math.exp((-DECAY * losses.reduce((a, b) => a + b, 0)) / losses.length);
   };
-  return { w: total(rows.w), b: total(rows.b) };
+  return { w: total('w'), b: total('b') };
 }
 
 /** "+1.3", "-0.4", "M5", "-M2", "1-0" */

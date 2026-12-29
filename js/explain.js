@@ -1,10 +1,10 @@
 // Plain-English reasons for each label. Every claim here is read off the
 // engine's own lines (mates, material won or lost), never guessed.
 import { Chess } from '../vendor/chess.js/chess.js';
+import { VALUE } from './tactics.js';
 import { formatScore, isError, mateFor, winFor } from './score.js';
 
 const SIDE = { w: 'White', b: 'Black' };
-const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen' };
 const NUMBER = ['no', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 const other = (color) => (color === 'w' ? 'b' : 'w');
@@ -39,7 +39,7 @@ function countPieces(fen) {
   const count = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
   for (const ch of fen.split(' ')[0]) {
     const type = ch.toLowerCase();
-    if (type in VALUE) count[ch === type ? 'b' : 'w'][type]++;
+    if (type in count.w) count[ch === type ? 'b' : 'w'][type]++;
   }
   return count;
 }
@@ -66,7 +66,7 @@ export function materialSwing(fen, ucis, side, limit = 9) {
   const lost = {};
   const won = {};
   let points = 0;
-  for (const type of Object.keys(VALUE)) {
+  for (const type of Object.keys(start.w)) {
     const mine = end[side][type] - start[side][type];
     const theirs = end[foe][type] - start[foe][type];
     points += (mine - theirs) * VALUE[type];
@@ -134,7 +134,8 @@ export function explain({ game, evals, moves, index }) {
   const reasons = [];
   const say = (text) => reasons.push(text);
   const previous = index > 0 ? moves[index - 1] : null;
-  const foeSlipped = previous && (previous.label === 'mistake' || previous.label === 'blunder');
+  const foeSlipped = previous && ['mistake', 'blunder', 'miss'].includes(previous.label);
+  const second = before.lines.find((l) => l.pv[0] !== before.best);
 
   if (after.score.mated) {
     say('Checkmate.');
@@ -142,14 +143,16 @@ export function explain({ game, evals, moves, index }) {
     say('A known opening move.');
   } else if (move.label === 'forced') {
     say('The only legal move.');
+  } else if (move.label === 'brilliant') {
+    say(`A sound sacrifice. ${SIDE[foe]} can win a ${NAME[move.offered]}, yet the position is ${describeScore(after.score)}.`);
+    if (move.best === ply.uci && second) sayRunnerUp();
+  } else if (move.label === 'great') {
+    sayRunnerUp();
+    if (foeSlipped) say(`It takes advantage of ${SIDE[foe]}'s ${previous.label}.`);
   } else if (move.label === 'best') {
-    const second = before.lines.find((l) => l.pv[0] !== before.best);
-    const gap = second ? winFor(top.score, me) - winFor(second.score, me) : 0;
+    const gap = second ? winFor(top.score, me, move.curve) - winFor(second.score, me, move.curve) : 0;
     if (gap >= 10) {
-      const san = sanOf(ply.fenBefore, second.pv[0]);
-      // Only "the only good move" if everything else gives up any advantage.
-      const lead = winFor(second.score, me) <= 55 ? 'The only good move here.' : 'The strongest move by a clear margin.';
-      say(`${lead} After the next best, ${san}, the position is ${describeScore(second.score)}.`);
+      sayRunnerUp();
     } else {
       say("The engine's first choice.");
     }
@@ -160,12 +163,24 @@ export function explain({ game, evals, moves, index }) {
     say(`A reasonable move. ${bestSan} was a little stronger.`);
   }
 
+  const allowsMate = !after.score.mated && mateFor(after.score) === foe && mateFor(before.score) !== foe;
+  if (allowsMate && !isError(move.label)) {
+    say(`${SIDE[me]} was already losing, and ${SIDE[foe]} can now force checkmate in ${Math.abs(after.score.mate)}.`);
+  }
+
   if (isError(move.label)) {
     explainError();
     if (foeSlipped) say(`${SIDE[foe]}'s previous move was a ${previous.label}, so this was the chance to punish it.`);
     say(describeChange(before.score, after.score));
   }
   return { reasons, better, reply };
+
+  function sayRunnerUp() {
+    const san = sanOf(ply.fenBefore, second.pv[0]);
+    // Only "the only good move" if everything else gives up any advantage.
+    const lead = winFor(second.score, me) <= 55 ? 'The only good move here.' : 'The strongest move by a clear margin.';
+    say(`${lead} After the next best, ${san}, the position is ${describeScore(second.score)}.`);
+  }
 
   function explainError() {
     const had = mateFor(before.score);
