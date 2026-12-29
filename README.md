@@ -70,6 +70,11 @@ They are in `PRESETS` in `js/review.js`. The numbers are engine nodes per positi
 The compact engine is in this repo. The full-strength one is 95 MB, so it is downloaded from unpkg the first time it is
 used, checked against a known fingerprint, and kept by the browser.
 
+Maximum runs one full-strength engine on several processor threads. Browsers only allow that on pages sent with two
+extra headers, which hosts like GitHub Pages can't send, so `sw.js` adds them. The first visit reloads the page once for
+this. Where it isn't possible, Maximum falls back to two single-threaded engines, at about half the speed. With several
+threads, repeated reviews of the same game can differ very slightly.
+
 ## Tests
 
 ```

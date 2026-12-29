@@ -55,7 +55,7 @@ export class Engine {
     });
   }
 
-  async start({ hash = 32, lines = 2, timeout = 60_000 } = {}) {
+  async start({ hash = 32, lines = 2, threads = 1, timeout = 60_000 } = {}) {
     // A worker that fails to load its wasm can stay silent, so don't wait forever.
     const timer = setTimeout(
       () => this.fail(new Error('The chess engine did not start. Reload the page and try again.')),
@@ -64,7 +64,7 @@ export class Engine {
     try {
       await this.ask(['uci'], (l) => l === 'uciok');
       await this.ask(
-        [`setoption name Hash value ${hash}`, `setoption name MultiPV value ${lines}`, 'isready'],
+        [...(threads > 1 ? [`setoption name Threads value ${threads}`] : []), `setoption name Hash value ${hash}`, `setoption name MultiPV value ${lines}`, 'isready'],
         (l) => l === 'readyok',
       );
     } finally {
@@ -75,7 +75,7 @@ export class Engine {
   /**
    * Search one position. Moves are sent from the start of the game so the
    * engine knows about repetitions. Memory is cleared first, so the same game
-   * always gets the same answer.
+   * gets the same answer every time. (With several threads, nearly the same.)
    */
   async evaluate({ startFen, moves, turn, nodes }) {
     const best = new Map();
