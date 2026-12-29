@@ -1,2 +1,95 @@
 # AnalyzeChess
 
+Paste a chess game (PGN) and get a full review: every inaccuracy, mistake and blunder, the better move, and the reason.
+Stockfish 19 runs in the browser, so there is no server, no account, and games are not uploaded.
+
+## Run it
+
+You need Python 3, and nothing to install:
+
+```
+py serve.py
+```
+
+Then open http://localhost:8000. Opening `index.html` directly from the folder does not work, because browsers block the engine there.
+
+To put it online, upload the folder to any static host, such as GitHub Pages. There is no build step.
+
+## How a review works
+
+1. `js/pgn.js` reads the PGN and lists every position.
+2. `js/review.js` goes over the game three times, with several copies of Stockfish sharing the work:
+   a **draft** in a few seconds, a full **scan** that starts with the most eventful moments, and a **recheck** with
+   four times the effort wherever the score moved.
+3. `js/score.js` turns engine scores into winning chances. The chances a move gave away decide its label and the accuracy.
+4. `js/tactics.js` checks whether a piece was really sacrificed, and whether a move was an obvious one.
+5. `js/explain.js` writes the reasons, using only what the engine's lines show (mates, material won or lost).
+
+### Labels
+
+The cutoffs are the ones [chess.com publishes](https://support.chess.com/en/articles/8572705):
+
+| Winning chances lost | Label |
+| --- | --- |
+| none (the engine's first choice) | Best |
+| under 2 points | Excellent |
+| 2 to 5 | Good |
+| 5 to 10 | Inaccuracy |
+| 10 to 20 | Mistake |
+| 20 or more | Blunder |
+
+- **Brilliant**: a sound piece sacrifice, when the player is not in a bad position and was not winning anyway.
+- **Great**: the one move that keeps or changes the result, unless it was obvious (a recapture, a free piece, leaving check).
+- **Miss**: the opponent slipped, or there was a forced mate, and the player let the chance go without ending up worse.
+
+Chess.com describes these three only in words, so the exact rules here are our own reading of them.
+Its "Tricky" label is not included.
+
+### Winning chances depend on rating
+
+Chess.com says its winning chances depend on the player's rating, but does not publish the numbers. The curves in
+`js/score.js` were fitted to the results of 71,960 analysed Lichess games from September 2025. For example, a lead of
+three pawns scored about 59% for players under 900 and 73% for players over 2300. Without ratings in the PGN, a 1500
+Lichess rating is assumed (about 1100 on chess.com). Ratings can also be typed in on the setup page. The conversion between chess.com and Lichess ratings is a rough estimate.
+
+### Accuracy
+
+Fitted to the accuracy chess.com reports for public games. Over 88 such games it lands about 5 points away on average,
+so treat it as close, not identical.
+
+### Settings
+
+They are in `PRESETS` in `js/review.js`. The numbers are engine nodes per position:
+
+| Setting | Engine | Draft | Scan | Recheck |
+| --- | --- | --- | --- | --- |
+| Quick | compact | 50,000 | 250,000 | 1 million |
+| Thorough | compact | 80,000 | 1 million | 4 million |
+| Maximum | full strength | 80,000 | 1.5 million | 6 million |
+
+The compact engine is in this repo. The full-strength one is 95 MB, so it is downloaded from unpkg the first time it is
+used, checked against a known fingerprint, and kept by the browser.
+
+## Tests
+
+```
+node --test
+```
+
+This needs Node.js, but has nothing to install. `test/review.test.js` runs the real engine and takes about half a minute.
+
+## Not included yet
+
+- Trying your own moves on the board
+- The "Tricky" label
+- Importing games by username
+- Chess960 and other variants
+
+## Credits and license
+
+GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
+
+- [Stockfish](https://stockfishchess.org), through [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2, GPL-3.0
+- [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board and pieces, GPL-3.0
+- [chess.js](https://github.com/jhlywa/chess.js) 1.4.0, BSD-2-Clause
+- [Lichess openings list](https://github.com/lichess-org/chess-openings), CC0
