@@ -12,6 +12,8 @@
 //   { mate: 3 }    White mates in 3   ({ mate: -3 }: Black mates in 3)
 //   { mated: 'b' } Black has been checkmated on the board
 
+import { siteOf } from './pgn.js';
+
 export const LABELS = [
   'brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced',
   'inaccuracy', 'miss', 'mistake', 'blunder',
@@ -63,7 +65,7 @@ export function curvesFor(headers) {
   };
   const white = read('WhiteElo');
   const black = read('BlackElo');
-  const onLichess = /lichess/i.test(`${headers.Site ?? ''} ${headers.Event ?? ''}`);
+  const onLichess = (headers.RatingSite ?? siteOf(headers)) === 'lichess';
   const curve = (own, other) => {
     const rating = own ?? other;
     if (rating === null) return curveForRating(UNKNOWN_RATING);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseGame, PgnError, splitGames } from '../js/pgn.js';
+import { parseGame, PgnError, siteOf, splitGames, withRatings } from '../js/pgn.js';
 import { OPERA } from './helpers.js';
 
 const sans = (pgn) => parseGame(pgn).plies.map((p) => p.san).join(' ');
@@ -60,4 +60,12 @@ test('explains what is wrong with bad input', () => {
   fails('hello there', /PGN|not legal/);
   fails('[Variant "Crazyhouse"]\n\n1. e4 e5', /Crazyhouse/);
   fails('[Variant "Chess960"]\n\n1. e4 e5', /standard chess/);
+});
+
+test('tells which site a game came from', () => {
+  assert.equal(siteOf({ Site: 'https://lichess.org/abcd' }), 'lichess');
+  assert.equal(siteOf({ Event: 'Rated Blitz game', Site: 'Chess.com' }), 'chess.com');
+  assert.equal(siteOf({}), 'chess.com');
+  const game = withRatings(parseGame('1. e4 e5'), { white: 900, black: null, site: 'chess.com' });
+  assert.deepEqual([game.headers.WhiteElo, game.headers.BlackElo], ['900', undefined]);
 });

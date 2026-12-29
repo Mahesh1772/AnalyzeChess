@@ -43,6 +43,20 @@ export function readHeaders(pgn) {
   return headers;
 }
 
+/** Where a game was played, which decides how its ratings are read. */
+export const siteOf = (headers) =>
+  /lichess/i.test(`${headers.Site ?? ''} ${headers.Event ?? ''}`) ? 'lichess' : 'chess.com';
+
+/** The same game with ratings typed in by hand. Null means the rating is unknown. */
+export function withRatings(game, { white, black, site }) {
+  const headers = { ...game.headers, RatingSite: site };
+  for (const [tag, rating] of [['WhiteElo', white], ['BlackElo', black]]) {
+    if (rating === null || rating === undefined) delete headers[tag];
+    else headers[tag] = String(rating);
+  }
+  return { ...game, headers };
+}
+
 // Blank lines, stray tags and "0-0" castling are common in hand-copied games.
 function normalise(pgn, headers) {
   const body = pgn

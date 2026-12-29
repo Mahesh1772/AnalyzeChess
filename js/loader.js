@@ -11,10 +11,14 @@ const FULL = {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** Leave at least half the processor free so the device stays usable. */
+/**
+ * How many engines to run. Leaves at least half the processor free, and keeps
+ * memory in check: a compact copy takes about 150 MB, a full-strength one about
+ * 510 MB, and a tab that runs out of memory crashes and loses the review.
+ */
 export function copiesFor(engine, cores = navigator.hardwareConcurrency ?? 2, memory = navigator.deviceMemory ?? 8) {
-  if (engine === 'full') return clamp(Math.floor(cores / 3), 1, memory < 8 ? 2 : 4);
-  return clamp(Math.floor(cores / 2), 1, memory < 4 ? 2 : 6);
+  if (engine === 'full') return clamp(Math.floor(cores / 3), 1, memory < 8 ? 1 : 2);
+  return clamp(Math.floor(cores / 2), 1, memory < 4 ? 2 : memory < 8 ? 4 : 6);
 }
 
 async function verified(blob) {
@@ -59,6 +63,17 @@ async function fullEngine(onDownload, signal) {
   return blob;
 }
 
+/** Start every engine and keep the ones that work. One is enough to carry on. */
+export async function startedOnly(engines) {
+  const results = await Promise.allSettled(engines.map((e) => e.start()));
+  const working = engines.filter((e, i) => {
+    if (results[i].status === 'rejected') e.close();
+    return results[i].status === 'fulfilled';
+  });
+  if (!working.length) throw results[0].reason;
+  return working;
+}
+
 /** Start a set of engines. Call `close()` on the result when finished. */
 export async function startEngines(kind, { onDownload = () => {}, signal } = {}) {
   let script = here('../vendor/stockfish/stockfish-19-lite-single.js');
@@ -70,14 +85,14 @@ export async function startEngines(kind, { onDownload = () => {}, signal } = {})
     wasm = URL.createObjectURL(blob);
     release = () => URL.revokeObjectURL(wasm);
   }
-  const engines = Array.from({ length: copiesFor(kind) }, () => new Engine(workerTransport(script, wasm)));
+  let engines = Array.from({ length: copiesFor(kind) }, () => new Engine(workerTransport(script, wasm)));
   const close = () => {
     engines.forEach((e) => e.close());
     release();
   };
   signal?.addEventListener('abort', close, { once: true });
   try {
-    await Promise.all(engines.map((e) => e.start()));
+    engines = await startedOnly(engines);
     signal?.throwIfAborted();
   } catch (err) {
     close();

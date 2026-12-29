@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parseGame, withRatings } from '../js/pgn.js';
 import { classify, curveForRating, curvesFor, formatScore, gameAccuracy, winPercent } from '../js/score.js';
 
 const near = (a, b, d = 0.01) => assert.ok(Math.abs(a - b) <= d, `${a} is not close to ${b}`);
@@ -32,6 +33,16 @@ test('reads ratings from the PGN', () => {
   const one = curvesFor({ WhiteElo: '1200', BlackElo: '?' });
   assert.equal(one.w, one.b);
   assert.equal(curvesFor({}).w, curveForRating(1500));
+});
+
+test('ratings typed in by hand replace the ones in the PGN', () => {
+  const game = parseGame('[Site "https://lichess.org/abc"]\n[WhiteElo "2400"]\n[BlackElo "2300"]\n\n1. e4 e5');
+  const typed = (ratings) => curvesFor(withRatings(game, ratings).headers);
+  assert.equal(typed({ white: 1500, black: 1800, site: 'lichess' }).b, curveForRating(1800));
+  // The chosen site wins over the one in the PGN.
+  assert.ok(typed({ white: 1000, black: null, site: 'chess.com' }).w > curveForRating(1000));
+  assert.equal(typed({ white: null, black: null, site: 'chess.com' }).w, curveForRating(1500));
+  assert.equal(game.headers.WhiteElo, '2400', 'the original is left alone');
 });
 
 test('labels use the published cutoffs of 2, 5, 10 and 20 points', () => {

@@ -50,7 +50,7 @@ Its "Tricky" label is not included.
 Chess.com says its winning chances depend on the player's rating, but does not publish the numbers. The curves in
 `js/score.js` were fitted to the results of 71,960 analysed Lichess games from September 2025. For example, a lead of
 three pawns scored about 59% for players under 900 and 73% for players over 2300. Without ratings in the PGN, a 1500
-Lichess rating is assumed. The conversion between chess.com and Lichess ratings is a rough estimate.
+Lichess rating is assumed (about 1100 on chess.com). Ratings can also be typed in on the setup page. The conversion between chess.com and Lichess ratings is a rough estimate.
 
 ### Accuracy
 
