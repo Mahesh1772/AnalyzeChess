@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnalyzeChess: free game review</title>
+  <meta name="description" content="Paste a chess game and see every mistake, the better move and why. Stockfish runs in your browser.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/chessground/chessground.base.css">
+  <link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="top">
+    <span class="name">AnalyzeChess</span>
+    <button type="button" class="button" id="new-game" hidden>New game</button>
+  </header>
+
+  <main id="setup" class="setup">
+    <h1>Review your game</h1>
+    <p class="lead">Paste a PGN to see where the game turned, what you should have played and why.</p>
+    <form id="form">
+      <label for="pgn" class="field-label">Game (PGN)</label>
+      <textarea id="pgn" rows="9" spellcheck="false" autocomplete="off" aria-describedby="error"
+        placeholder="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+      <div class="under-field">
+        <button type="button" class="link" id="open-file">Open a .pgn file</button>
+        <button type="button" class="link" id="sample">Use a sample game</button>
+        <input type="file" id="file" accept=".pgn,.txt" hidden>
+      </div>
+      <div id="picker" hidden>
+        <label for="which" class="field-label">Which game?</label>
+        <select id="which"></select>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <fieldset class="presets">
+        <legend class="field-label">How carefully?</legend>
+        <label><input type="radio" name="preset" value="quick"><span><b>Quick</b> A first look, often about a minute.</span></label>
+        <label><input type="radio" name="preset" value="thorough" checked><span><b>Thorough</b> Takes a few minutes. Looks at four times as many positions as Quick.</span></label>
+        <label><input type="radio" name="preset" value="maximum"><span><b>Maximum</b> The full-strength engine. Slowest, with a one-time 95 MB download. Best on a computer.</span></label>
+      </fieldset>
+      <button type="submit" class="button primary">Analyze game</button>
+    </form>
+    <details>
+      <summary>Where do I find the PGN?</summary>
+      <p><b>Chess.com:</b> open the game, choose Share, then PGN, and copy the text.</p>
+      <p><b>Lichess:</b> open the game, find the FEN &amp; PGN section under the board, and copy the PGN.</p>
+    </details>
+    <p class="fine">The analysis runs on your device. Your game is not uploaded.</p>
+  </main>
+
+  <main id="review" class="review" hidden>
+    <div class="progress" id="progress" hidden>
+      <span id="progress-text" role="status"></span>
+      <progress id="progress-bar" max="1" value="0" aria-labelledby="progress-text"></progress>
+      <button type="button" class="button" id="stop">Stop</button>
+    </div>
+
+    <section class="board-column" aria-label="Board">
+      <div class="player" id="player-top"></div>
+      <div class="board-row">
+        <div class="eval" id="eval" role="img"><div class="eval-white"></div><span class="eval-text"></span></div>
+        <div class="board-box"><div id="board"></div></div>
+      </div>
+      <div class="player" id="player-bottom"></div>
+      <div class="controls">
+        <button type="button" id="first" aria-label="Start of game"><svg><use href="#i-first"/></svg></button>
+        <button type="button" id="prev" aria-label="Previous move"><svg><use href="#i-prev"/></svg></button>
+        <button type="button" id="next" aria-label="Next move"><svg><use href="#i-next"/></svg></button>
+        <button type="button" id="last" aria-label="End of game"><svg><use href="#i-last"/></svg></button>
+        <button type="button" id="next-error" class="wide">Next mistake</button>
+        <button type="button" id="flip" aria-label="Flip board"><svg><use href="#i-flip"/></svg></button>
+      </div>
+    </section>
+
+    <div class="side">
+      <section id="detail" class="detail" aria-live="polite" aria-label="About this move"></section>
+      <section class="graph" aria-label="Who was better, move by move">
+        <div id="graph"></div>
+      </section>
+      <section class="moves" aria-label="Moves"><ol id="moves"></ol></section>
+      <section id="summary" class="summary" aria-label="Summary"></section>
+    </div>
+  </main>
+
+  <svg hidden>
+    <symbol id="i-first" viewBox="0 0 24 24"><path d="M6 5v14M18 5l-8 7 8 7"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l8 7-8 7"/></symbol>
+    <symbol id="i-last" viewBox="0 0 24 24"><path d="M18 5v14M6 5l8 7-8 7"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M8 19V5M4 9l4-4 4 4M16 5v14M12 15l4 4 4-4"/></symbol>
+  </svg>
+  <noscript><p class="setup">This page needs JavaScript to run the chess engine.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
