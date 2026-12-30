@@ -8,6 +8,10 @@ export const DEPTH_NAME = ['Not reviewed yet', 'Finished early', 'Quick', 'Thoro
 export const PAGE = 30;
 /** The most games that are looked at together. */
 export const MOST = 200;
+/** How many games are kept. After that, the oldest make room for new ones, see oldestOf() in lessons.js. */
+export const ROOM = 100;
+/** Games sent in one request. */
+const AT_ONCE = 25;
 const VERSION = 1;
 const TIMEOUT = 20_000;
 
@@ -78,6 +82,14 @@ export function historyOf(client) {
         .upsert({ ...row, saved_at: new Date().toISOString() }, { onConflict: 'user_id,fingerprint' }).select('id'));
       if (review) await send(games().update({ depth, review }).eq('id', id).lte('depth', depth));
     },
+    /** Keep many games that have no review yet. The first one ends up on top of the list. */
+    async saveMany(rows, now = Date.now()) {
+      // Oldest first, so that whatever makes it before a failure is a stretch without gaps.
+      const dated = rows.map((row, i) => ({ ...row, saved_at: new Date(now - i).toISOString() })).reverse();
+      for (let i = 0; i < dated.length; i += AT_ONCE) {
+        await send(games().upsert(dated.slice(i, i + AT_ONCE), { onConflict: 'user_id,fingerprint' }));
+      }
+    },
     /** One page, newest first, without the bulky parts. */
     async list(from = 0) {
       const rows = await send(games()
@@ -87,7 +99,7 @@ export function historyOf(client) {
     },
     /** The latest games with what they have to teach, but without their reviews. */
     overview: () => send(games()
-      .select('id, fingerprint, white, black, played_on, depth, lessons:review->lessons')
+      .select('id, fingerprint, white, black, played_on, saved_at, depth, lessons:review->lessons')
       .order('saved_at', { ascending: false }).order('id').range(0, MOST - 1)),
     /** A review for a game that is already kept. Its place in the list stays the same. */
     saveReview: (id, depth, review) => send(games().update({ depth, review }).eq('id', id).lte('depth', depth)),
@@ -97,6 +109,7 @@ export function historyOf(client) {
       return row;
     },
     remove: (id) => send(games().delete().eq('id', id)),
+    removeMany: (ids) => send(games().delete().in('id', ids)),
     // The database wants a condition on every delete. This one is true of all rows.
     removeAll: () => send(games().delete().gte('depth', 0)),
   };

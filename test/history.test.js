@@ -87,6 +87,23 @@ test('a review carries its lessons, and can be saved without moving the game up 
   assert.deepEqual(client.calls.slice(1), [['update', { depth: 2, review: { v: 1 } }], ['eq', 'id', 'g1'], ['lte', 'depth', 2]]);
 });
 
+test('many games are kept in a few requests, the first one on top', async () => {
+  const client = fakeClient({ data: null }, { data: null }, { data: null });
+  await historyOf(client).saveMany(Array.from({ length: 60 }, (_, i) => ({ fingerprint: `f${i}` })), 1_000_000);
+  const sent = client.calls.filter(([name]) => name === 'upsert').map(([, rows]) => rows);
+  assert.deepEqual(sent.map((rows) => rows.length), [25, 25, 10]);
+  assert.equal(sent[0][0].fingerprint, 'f59', 'oldest first');
+  const newest = sent.flat().sort((a, b) => b.saved_at.localeCompare(a.saved_at));
+  assert.deepEqual(newest.map((r) => r.fingerprint).slice(0, 3), ['f0', 'f1', 'f2']);
+  assert.ok(sent.flat().every((r) => !('depth' in r) && !('review' in r)));
+});
+
+test('removes exactly the games it is told to', async () => {
+  const client = fakeClient({ data: null });
+  await historyOf(client).removeMany(['a', 'b']);
+  assert.deepEqual(client.calls.slice(1), [['delete'], ['in', 'id', ['a', 'b']]]);
+});
+
 test('lists a page at a time and passes on failures', async () => {
   const rows = Array.from({ length: PAGE + 1 }, (_, id) => ({ id }));
   const page = await historyOf(fakeClient({ data: rows })).list();

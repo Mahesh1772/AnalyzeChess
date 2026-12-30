@@ -9,10 +9,12 @@ import { CUTOFFS, mateFor, winFor } from './score.js';
 const VERSION = 1;
 /** Reviewed games it takes before anything is called a habit. */
 export const ENOUGH = 20;
-/** Different games a habit has to show up in. */
+/** Different games a habit has to show up in: at least this many, and one in ten. */
 const REPEATS = 4;
 /** Only the latest games count, so a habit someone has broken fades away. */
-const LATEST = 60;
+export const LATEST = 100;
+/** The most games on each side when the latest are compared with the ones before. */
+const STRETCH = 25;
 /** The labels that cost at least CUTOFFS.mistake. Inaccuracies are too slight to teach from. */
 const COUNTS = new Set(['mistake', 'blunder', 'miss']);
 /** A mate further away than this is not something a player simply overlooked. */
@@ -151,6 +153,18 @@ export function sideIn({ white, black }, names) {
   return w === b ? null : w ? 'w' : 'b';
 }
 
+/**
+ * The games that go when only `room` are kept, the oldest last. Someone's own games go by
+ * when they were played. Any others, such as a famous game from 1858, go by when they were
+ * saved, and so do games without a date. A row that isn't saved yet counts as saved `now`.
+ */
+export function oldestOf(rows, names, room, now = new Date().toISOString()) {
+  const saved = (row) => row.saved_at ?? now;
+  const day = (row) => (sideIn(row, names) && /^\d{4}\.\d\d\.\d\d$/.test(row.played_on ?? '')
+    ? row.played_on.replaceAll('.', '-') : saved(row).slice(0, 10));
+  return [...rows].sort((a, b) => day(b).localeCompare(day(a)) || saved(b).localeCompare(saved(a))).slice(room);
+}
+
 // ---- Habits ----
 
 /** "2025.09.13" sorts as it is. Unknown dates go last. */
@@ -182,7 +196,7 @@ export function report(rows, names) {
       common: commonest(found),
       trend: trendOf(found, mine.length),
     };
-  }).filter((p) => p.games >= REPEATS).sort((a, b) => b.cost - a.cost);
+  }).filter((p) => p.games >= Math.max(REPEATS, mine.length / 10)).sort((a, b) => b.cost - a.cost);
   return { games: mine.length, patterns, calm, others: slips.filter((s) => !s.theme).length };
 }
 
@@ -194,11 +208,16 @@ function commonest(slips) {
   return times >= 3 && times * 2 >= slips.length ? { name: TACTIC[tactic], times } : null;
 }
 
-/** How often it happened in the latest ten games and in the ten before. */
-const trendOf = (slips, games) => (games < ENOUGH ? null : {
-  now: slips.filter((s) => s.age < 10).length,
-  before: slips.filter((s) => s.age >= 10 && s.age < 20).length,
-});
+/** How often it happened in the latest games and in just as many before those. */
+function trendOf(slips, games) {
+  if (games < ENOUGH) return null;
+  const span = Math.min(STRETCH, Math.floor(games / 2));
+  return {
+    span,
+    now: slips.filter((s) => s.age < span).length,
+    before: slips.filter((s) => s.age >= span && s.age < 2 * span).length,
+  };
+}
 
 // ---- A session ----
 

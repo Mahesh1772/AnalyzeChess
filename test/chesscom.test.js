@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ImportError, recentGames, usernameIn } from '../js/chesscom.js';
+import { gamesOf, ImportError, outcomeFor, paceOf, recentGames, usernameIn, whenText } from '../js/chesscom.js';
 
 const API = 'https://api.chess.com/pub/player/ann/games/';
 const game = (pgn, more = {}) => ({ pgn, rules: 'chess', time_class: 'rapid', ...more });
@@ -73,4 +73,46 @@ test('stops when asked to, and never follows an address that leads elsewhere', a
   const { asked, fetch: get } = site({ [`${API}archives`]: { archives: ['https://example.com/2026/12'] } });
   assert.deepEqual(await recentGames('ann', { fetch: get }), []);
   assert.equal(asked.length, 1);
+});
+
+test('goes back one game at a time, by when they ended, and only reads a month it gets to', async () => {
+  const { asked, fetch } = site({
+    [`${API}archives`]: months('2026/11', '2026/12'),
+    // A daily game that began long ago can end last without being last in the list.
+    [`${API}2026/12`]: { games: [game('slow', { end_time: 300 }), game('fast', { end_time: 200, time_class: 'bullet' })] },
+    [`${API}2026/11`]: { games: [game('old', { end_time: 100 })] },
+  });
+  const games = gamesOf('Ann', { fetch });
+  const next = async () => (await games.next()).value?.pgn;
+  assert.deepEqual([await next(), await next()], ['slow', 'fast']);
+  assert.equal(asked.length, 2);
+  assert.deepEqual([await next(), await next()], ['old', undefined]);
+});
+
+test('says how a game ended, from the side of the one who asks', () => {
+  const played = (w, b) => ({ white: { username: 'Ann', result: w }, black: { username: 'Ben', result: b } });
+  assert.equal(outcomeFor(played('win', 'checkmated'), 'ann'), 'You won by checkmate');
+  assert.equal(outcomeFor(played('win', 'timeout'), 'BEN'), 'You lost on time');
+  assert.equal(outcomeFor(played('repetition', 'repetition'), 'ann'), 'Draw by repetition');
+  assert.equal(outcomeFor(played('win', 'something new'), 'ann'), 'You won');
+});
+
+test('says how fast a game was', () => {
+  const pace = (time_class, time_control) => paceOf({ time_class, time_control });
+  assert.equal(pace('rapid', '600'), 'Rapid, 10 min');
+  assert.equal(pace('blitz', '180+2'), 'Blitz, 3 min + 2 sec');
+  assert.equal(pace('bullet', '30'), 'Bullet, 30 sec');
+  assert.equal(pace('daily', '1/259200'), 'Daily, 3 days a move');
+  assert.equal(pace('rapid', '?'), 'Rapid');
+});
+
+test('says when a game ended', () => {
+  const now = new Date(2026, 11, 30, 15, 0);
+  const when = (...at) => whenText(new Date(2026, ...at).getTime() / 1000, now, 'en-GB');
+  assert.equal(when(11, 30, 14, 48), 'today at 14:48, 12 minutes ago');
+  assert.equal(when(11, 30, 13, 55), 'today at 13:55, 1 hour ago');
+  assert.equal(when(11, 30, 15, 0), 'today at 15:00, just now');
+  assert.equal(when(11, 29, 23, 0), 'yesterday at 23:00, 16 hours ago');
+  assert.equal(when(11, 2, 9, 5), '2 Dec 2026 at 9:05');
+  assert.equal(when(11, 30, 15, 1), 'today at 15:01, just now', 'their clock may be ahead of ours');
 });

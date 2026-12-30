@@ -1,17 +1,19 @@
 // The top of "My games": getting many games in, and reviewing them one by one.
 import { ImportError, recentGames, usernameIn } from './chesscom.js';
 import { el } from './dom.js';
-import { DEPTH, fingerprintOf, rowFor, unpackEvals } from './history.js';
-import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, playersIn, report, THEMES } from './lessons.js';
+import { DEPTH, ROOM, rowFor, unpackEvals } from './history.js';
+import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, oldestOf, playersIn, report, THEMES } from './lessons.js';
 import { parseGame } from './pgn.js';
 import { gameFrom, unreviewed } from './queue.js';
 import { judge } from './review.js';
 
 const $ = (id) => document.getElementById(id);
-/** Games per import. Enough to learn from, and about ten minutes of reviewing on a laptop. */
-const BATCH = 20;
 /** The most games taken from one paste. */
-export const PASTE = 40;
+export const PASTE = 100;
+/** The largest choice in the import form. */
+const MOST_ASKED = 50;
+/** Minutes to review a game on a laptop, at the Quick setting. */
+const EACH = 0.5;
 /** Shorter games were given up at the start, and have nothing to teach. */
 const SHORTEST = 20;
 
@@ -44,18 +46,17 @@ export async function newRows(pgns, have) {
   const rows = [];
   const seen = new Set(have);
   for (const pgn of pgns) {
-    const row = await rowOf(pgn, seen);
-    if (!row) continue;
+    const row = await rowOf(pgn);
+    if (!row || seen.has(row.fingerprint)) continue;
     seen.add(row.fingerprint);
     rows.push(row);
   }
   return rows;
 }
-async function rowOf(pgn, have) {
+async function rowOf(pgn) {
   try {
     const game = parseGame(pgn);
-    if (game.plies.length < SHORTEST || have.has(await fingerprintOf(game))) return null;
-    return await rowFor(pgn.trim(), game);
+    return game.plies.length < SHORTEST ? null : await rowFor(pgn.trim(), game);
   } catch {
     return null;
   }
@@ -74,20 +75,41 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
   let importing = null;
   let asked = 0;
 
-  /** Read everything again. Only the latest answer counts. */
+  /** Read everything again. Only the latest answer counts. Resolves to whether this was it. */
   async function refresh() {
     const games = history();
-    if (!games) return;
+    if (!games) return false;
     const turn = ++asked;
+    let fresh = false;
     try {
       const found = await games.overview();
-      if (turn !== asked) return;
+      if (turn !== asked) return false;
       rows = found;
+      fresh = true;
     } catch (err) {
       console.warn(err); // The list below says so when the games can't be reached.
     }
     draw();
     readOld(turn);
+    return fresh;
+  }
+
+  /**
+   * Delete the oldest games beyond ROOM, but never the one with this fingerprint. Resolves to how many went.
+   * Going by an outdated list could delete too many, so without a fresh one nothing is deleted.
+   */
+  async function makeRoom(spare = null) {
+    const games = history();
+    if (!await refresh()) return 0;
+    const safe = rows.filter((row) => row.fingerprint === spare);
+    const gone = oldestOf(rows.filter((row) => row.fingerprint !== spare), names(), ROOM - safe.length);
+    if (!gone.length) return 0;
+    await games.removeMany(gone.map((row) => row.id));
+    const ids = new Set(gone.map((row) => row.id));
+    rows = rows.filter((row) => !ids.has(row.id));
+    ids.forEach((id) => queue.drop(id));
+    draw();
+    return gone.length;
   }
 
   /** Reviews from before there were lessons get theirs now, one by one. */
@@ -114,18 +136,28 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
     }
   }
 
-  /** Save games, oldest first so that the newest ends up on top, and put them in line for a review. */
-  async function keepAll(found, signal) {
+  /**
+   * Save games, make room for them, and put them in line for a review, the newest first.
+   * Any that would be the first to go again are not saved at all: { added, gone, left }.
+   */
+  async function keepAll(found) {
     const games = history();
-    for (const row of [...found].reverse()) {
-      signal?.throwIfAborted();
-      await games.save(row);
-    }
-    await refresh();
-    const mine = new Set(found.map((row) => row.fingerprint));
+    const late = new Set(oldestOf([...rows, ...found], names(), ROOM));
+    const fit = found.filter((row) => !late.has(row));
+    if (!fit.length) return { added: 0, gone: 0, left: found.length };
+    await games.saveMany(fit);
+    const gone = await makeRoom();
+    const mine = new Set(fit.map((row) => row.fingerprint));
     queue.add(unreviewed(rows).filter((row) => mine.has(row.fingerprint)), games);
     onGames();
+    return { added: fit.length, gone, left: found.length - fit.length };
   }
+  /** What became of them, in words. */
+  const outcome = ({ added, gone, left }) => [
+    added ? `Added ${plural(added, 'game')}.` : '',
+    gone ? `Your ${gone === 1 ? 'oldest game was' : `${gone} oldest games were`} removed, to stay at ${ROOM}.` : '',
+    left ? `${plural(left, 'game')} ${left === 1 ? 'is' : 'are'} older than the ${ROOM} you have, so ${left === 1 ? 'it was' : 'they were'} left out.` : '',
+  ].filter(Boolean).join(' ');
 
   // ---------- Import ----------
 
@@ -133,6 +165,13 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
     $('import-status').textContent = text;
     $('import-status').classList.toggle('error', bad);
   };
+  const wanted = () => Number($('import-count').value);
+  const sayTime = () => {
+    $('import-time').textContent = `Reviewing ${wanted()} games takes about ${wanted() * EACH} minutes on a laptop, once. `
+      + 'You can pause, or close the page and go on another day.';
+  };
+  $('import-count').addEventListener('change', sayTime);
+  sayTime();
   $('import').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (importing) return;
@@ -148,24 +187,29 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       await refresh();
       const have = new Set(rows.map((row) => row.fingerprint));
       const found = [];
-      await recentGames(name, {
-        count: BATCH, bullet: $('bullet').checked, signal: mine.signal,
+      // The last 50 are the last 50, also when 20 of them are here already.
+      const all = await recentGames(name, {
+        count: wanted(), bullet: $('bullet').checked, signal: mine.signal,
         wanted: async (pgn) => {
-          const row = await rowOf(pgn, have);
-          if (row) found.push(row);
+          const row = await rowOf(pgn);
+          if (row && !have.has(row.fingerprint)) {
+            have.add(row.fingerprint); // The database refuses the same game twice in one go.
+            found.push(row);
+          }
           return Boolean(row);
         },
       });
       if (!found.length) {
-        tell(rows.length ? 'No new games found. New ones can take up to 12 hours to show up on Chess.com\'s side.'
-          : 'No games of that kind found in the last 12 months played.', true);
+        tell(all.length ? `Your last ${plural(all.length, 'game')} ${all.length === 1 ? 'is' : 'are'} already here.${wanted() < MOST_ASKED ? ' Choose more to go further back.' : ''}`
+          : 'No games of that kind found in the last 12 months played.', !all.length);
         return;
       }
-      memory.set('chesscom', name);
-      addName(name);
+      learn.username = name;
       tell(`Saving ${plural(found.length, 'game')}.`);
-      await keepAll(found, mine.signal);
-      tell(`Added ${plural(found.length, 'game')}.`);
+      mine.signal.throwIfAborted();
+      const became = await keepAll(found);
+      const had = all.length - found.length;
+      tell(`${outcome(became)}${had ? ` The other ${had === 1 ? 'one was' : `${had} were`} already here.` : ''}`);
     } catch (err) {
       if (mine.signal.aborted) return;
       if (!(err instanceof ImportError)) console.warn(err);
@@ -266,7 +310,7 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
   function trendText({ trend }) {
     if (!trend || trend.now === trend.before) return '';
     const times = (n) => ['never', 'once', 'twice'][n] ?? `${n} times`;
-    return ` In your latest 10 games it happened ${times(trend.now)}, in the 10 before ${times(trend.before)}.`;
+    return ` In your latest ${trend.span} games it happened ${times(trend.now)}, in the ${trend.span} before ${times(trend.before)}.`;
   }
   function leakParts(found) {
     const { games, patterns, others, calm } = found;
@@ -297,8 +341,12 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
   }
 
   let shown = null;
+  let drawnFrom = [];
   /** Redrawn only when it says something else, because the queue reports many times a second. */
   function drawHabits() {
+    const from = [rows, memory?.get('names'), choosing];
+    if (from.every((v, i) => v === drawnFrom[i]) && drawnFrom.length) return;
+    drawnFrom = from;
     const box = $('habits');
     const some = rows.length > 1;
     const found = some && names().length && !choosing ? report(rows, names()) : null;
@@ -314,9 +362,20 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
     drawHabits();
   }
 
-  return {
+  const learn = {
     refresh,
     draw,
+    makeRoom,
+    /** The Chess.com name of whoever is signed in, or ''. */
+    get username() {
+      return memory?.get('chesscom') ?? '';
+    },
+    set username(name) {
+      memory.set('chesscom', name);
+      addName(name);
+      $('chesscom').value = name;
+      draw();
+    },
     /** Someone signed in, or null when they left. */
     use(user) {
       asked++;
@@ -330,21 +389,23 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       tell('');
       draw();
     },
-    /** Every game of a paste. Resolves to how many were new. */
+    /** Every game of a paste. Resolves to { added, text }: how many were saved, and what became of all of them. */
     async addAll(pgns) {
       await refresh();
       const found = await newRows(pgns.slice(0, PASTE), rows.map((row) => row.fingerprint));
-      if (found.length) await keepAll(found);
-      return found.length;
+      if (!found.length) return { added: 0, text: 'These games are already in My games, or could not be read.' };
+      const became = await keepAll(found);
+      tell(became.added ? outcome(became) : '');
+      return { added: became.added, text: outcome(became) };
     },
     /** A review was saved by the queue. */
     reviewed(row, lessons) {
       rows = rows.map((r) => (r.id === row.id ? { ...r, depth: Math.max(r.depth, 2), lessons } : r));
       draw();
     },
-    removed(id) {
-      rows = rows.filter((row) => row.id !== id);
-      queue.drop(id);
+    removed(ids) {
+      rows = rows.filter((row) => !ids.includes(row.id));
+      ids.forEach((id) => queue.drop(id));
       draw();
     },
     removedAll() {
@@ -354,4 +415,5 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       draw();
     },
   };
+  return learn;
 }

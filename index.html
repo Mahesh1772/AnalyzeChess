@@ -70,6 +70,7 @@
       <div id="new">
       <h1>Review your game</h1>
       <p class="lead">Paste a PGN to see where the game turned, what you should have played and why.</p>
+      <section id="latest" class="card latest" aria-label="Your latest Chess.com game" aria-live="polite" hidden></section>
       <form id="form">
         <label for="pgn" class="field-label">Game (PGN)</label>
         <textarea id="pgn" rows="6" spellcheck="false" autocomplete="off" aria-describedby="error"
@@ -124,13 +125,19 @@
           <label for="chesscom" class="field-label">Your Chess.com username</label>
           <div class="import-row">
             <input id="chesscom" type="text" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="import-status import-note">
-            <button type="submit" class="button" id="import-go">Get my last 20 games</button>
+            <select id="import-count" aria-label="How many games" aria-describedby="import-time">
+              <option value="20">Last 20 games</option>
+              <option value="50">Last 50 games</option>
+            </select>
+            <button type="submit" class="button" id="import-go">Get games</button>
           </div>
+          <p id="import-time" class="fine"></p>
           <label class="check"><input id="bullet" type="checkbox"> Include bullet games</label>
           <p id="import-status" class="fine" role="status"></p>
-          <p id="import-note" class="fine">Only public games are read, and nothing is sent to Chess.com but the username. For games from anywhere else, paste them under New game.</p>
+          <p id="import-note" class="fine">Only public games are read, and nothing is sent to Chess.com but the username. For games from anywhere else, paste them under New game. My games keeps your latest 100: after that, the oldest are deleted to make room.</p>
         </form>
         <p id="games-status" class="lead" role="status"></p>
+        <div id="games-bar" class="games-bar" hidden></div>
         <ul id="games-list" class="games"></ul>
         <div class="under-field" id="games-more"></div>
       </div>
