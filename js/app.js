@@ -938,7 +938,7 @@ const queue = reviewQueue({
   },
   onSaved(row, lessons) {
     learn.reviewed(row, lessons);
-    if (!$('games').hidden) loadGames(false);
+    if (!$('games').hidden && !picked) loadGames(false); // Not under the hands of someone choosing.
   },
 });
 const latest = latestGame({
@@ -1035,6 +1035,7 @@ account.onChange(() => {
   const id = account.user?.id ?? null;
   if (id !== known) {
     known = id;
+    picked = null;
     learn.use(account.user);
     latest.use(account.user);
     listed = [];
@@ -1152,10 +1153,13 @@ $('tab-games').addEventListener('click', openGames);
 
 let listed = [];
 let asked = 0;
+let picked = null; // the ids chosen so far, while someone is choosing games to delete
+let moreGames = false;
 function openGames() {
   if ($('account-menu').matches(':popover-open')) $('account-menu').hidePopover();
   if (inLesson()) return lesson.close(); // Which comes back here.
   if (document.body.dataset.view === 'review') showSetup();
+  picked = null;
   showTab('games');
   $('games-title').focus({ preventScroll: true });
   loadGames(false);
@@ -1179,33 +1183,88 @@ async function loadGames(more) {
   }
 }
 function showGames(more) {
+  moreGames = more;
+  if (picked) picked = listed.length ? new Set(listed.map((row) => row.id).filter((id) => picked.has(id))) : null;
   $('games-status').textContent = listed.length ? '' : 'No games yet. Every game you analyze while signed in is kept here.';
-  $('games-list').replaceChildren(...listed.map(gameItem));
+  $('games-list').replaceChildren(...listed.map(picked ? pickItem : gameItem));
+  showBar();
   $('games-more').replaceChildren(
     more ? el('button', { type: 'button', class: 'link', onclick: () => loadGames(true) }, 'Show more') : '',
-    listed.length ? twice('Delete all my games', 'Really delete all of them?', { class: 'link' }, async () => {
+    listed.length && !picked ? twice('Delete all my games', 'Really delete all of them?', { class: 'link' }, async () => {
       await history().removeAll();
       learn.removedAll();
       await loadGames(false);
     }) : '',
   );
 }
+/** Above the list: a way to start choosing, and then what to do with the chosen ones. */
+function showBar() {
+  const bar = $('games-bar');
+  bar.hidden = !listed.length;
+  bar.classList.toggle('picking', Boolean(picked));
+  const button = (text, act, kind = 'link') => el('button', { type: 'button', class: kind, onclick: act }, text);
+  if (!picked) return bar.replaceChildren(button('Select', () => choosing(true)));
+  const all = picked.size === listed.length;
+  const chosen = plural(picked.size, 'game');
+  bar.replaceChildren(
+    el('b', { role: 'status' }, picked.size ? `${chosen} selected` : 'Select the games to delete'),
+    button(all ? 'Select none' : `Select all ${listed.length}`, () => {
+      picked = new Set(all ? [] : listed.map((row) => row.id));
+      showGames(moreGames);
+      $('games-bar').querySelector('button').focus({ preventScroll: true });
+    }),
+    picked.size ? twice(`Delete ${chosen}`, `Really delete ${chosen}?`, { class: 'button' }, async () => {
+      const ids = [...picked];
+      await history().removeMany(ids);
+      learn.removed(ids);
+      listed = listed.filter((row) => !ids.includes(row.id));
+      picked = null;
+      await loadGames(false);
+      $('games-title').focus({ preventScroll: true });
+    }) : '',
+    button('Cancel', () => choosing(false)),
+  );
+}
+function choosing(on) {
+  picked = on ? new Set() : null;
+  showGames(moreGames);
+  $('games-bar').querySelector('button').focus({ preventScroll: true });
+  if (!on) loadGames(false); // Reviews may have come in meanwhile.
+}
+/** A game in the list while choosing: all of it is the checkbox. */
+function pickItem(row) {
+  return el('li', {}, el('label', { class: 'open pick' },
+    el('input', {
+      type: 'checkbox', checked: picked.has(row.id),
+      onchange(event) {
+        if (event.target.checked) picked.add(row.id);
+        else picked.delete(row.id);
+        showBar();
+      },
+    }),
+    el('div', {}, ...gameText(row))));
+}
 function dayText(date) {
   const [, y, m, d] = /^(\d{4})\.(\d\d)\.(\d\d)$/.exec(date ?? '') ?? [];
   return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
 }
-function gameItem(row) {
+const gameNames = (row) => `${row.white ?? 'White'} vs ${row.black ?? 'Black'}`;
+function gameText(row) {
   const { accuracy } = row;
-  const names = `${row.white ?? 'White'} vs ${row.black ?? 'Black'}`;
   const percent = (n) => (typeof n === 'number' ? n.toFixed(1) : 'n/a');
+  return [
+    el('b', {}, gameNames(row)),
+    el('span', {}, [resultText({ result: row.result }), dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
+    el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', ')),
+  ];
+}
+function gameItem(row) {
+  const names = gameNames(row);
   return el('li', {},
-    el('button', { type: 'button', class: 'open', onclick: (event) => openGame(row.id, event.currentTarget) },
-      el('b', {}, names),
-      el('span', {}, [resultText({ result: row.result }), dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
-      el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', '))),
+    el('button', { type: 'button', class: 'open', onclick: (event) => openGame(row.id, event.currentTarget) }, ...gameText(row)),
     twice(icon('#i-bin'), 'Delete?', { class: 'delete', 'aria-label': `Delete ${names}`, title: 'Delete this game' }, async () => {
       await history().remove(row.id);
-      learn.removed(row.id);
+      learn.removed([row.id]);
       listed = listed.filter((l) => l !== row);
       await loadGames(false);
     }));

@@ -47,7 +47,8 @@ They are reviewed one after the other at the Quick setting, about half a minute 
 as it is done, so the rest can wait for another day.
 
 My games keeps 100 games. When there are more, the oldest are deleted, reviews included. Your own games go by when you played
-them, and any others by when you saved them. A game you just reviewed always stays.
+them, and any others by when you saved them. A game you just reviewed always stays. To delete several yourself, press
+Select above the list.
 
 ### Learning from your games
 

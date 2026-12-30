@@ -403,9 +403,9 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       rows = rows.map((r) => (r.id === row.id ? { ...r, depth: Math.max(r.depth, 2), lessons } : r));
       draw();
     },
-    removed(id) {
-      rows = rows.filter((row) => row.id !== id);
-      queue.drop(id);
+    removed(ids) {
+      rows = rows.filter((row) => !ids.includes(row.id));
+      ids.forEach((id) => queue.drop(id));
       draw();
     },
     removedAll() {

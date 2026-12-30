@@ -293,6 +293,17 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 .games .delete svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sure.sure { color: light-dark(#b01c31, #ff8d97); font-weight: 600; }
 #games-more { margin-top: 0.8rem; }
+.games-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; min-height: 2.6rem; margin-top: 1.2rem; }
+.games-bar + .games { margin-top: 0.4rem; }
+.games-bar b { margin-right: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Stays in reach while someone goes down a long list. */
+.games-bar.picking { position: sticky; top: 0; z-index: 1; background: var(--ground); }
+.games .pick { display: flex; align-items: center; gap: 0.8rem; cursor: pointer; transition: background-color 120ms; }
+.games .pick:hover { background: var(--hover); }
+.games .pick:has(:checked) { background: color-mix(in oklab, var(--accent) 13%, var(--raised)); }
+.games .pick input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; }
+.games .pick > div { flex: 1; min-width: 0; }
+.games .pick > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field-label { display: block; margin-bottom: 0.4rem; padding: 0; font-weight: 600; }
 textarea, select, .ratings input {
   width: 100%; padding: 0.7rem 0.8rem; background: var(--raised);
