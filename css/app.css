@@ -509,10 +509,11 @@ details p { margin-top: 0.5rem; }
 }
 
 /* ---------- Lesson ---------- */
-[data-view="lesson"] .controls { display: none; }
+[data-view="lesson"] .controls :is(#play, #next-error, #flip) { display: none; }
 /* The bar would give the answer away. */
 [data-view="lesson"] .eval { visibility: hidden; }
-[data-view="lesson"] .caption { height: auto; min-height: 1.9rem; }
+#lesson-voice { display: flex; align-items: center; gap: 0.4rem; }
+#lesson-voice svg { width: 1.2rem; height: 1.2rem; }
 .lesson .detail { gap: 0.8rem; }
 .lesson h2 { outline: none; }
 .lines { display: grid; gap: 0.3rem; }
@@ -556,7 +557,7 @@ details p { margin-top: 0.5rem; }
 /* With room in the top bar, the caption goes there and the board gets its line. */
 @media (min-width: 75rem) {
   .app { --around: 10rem; }
-  [data-view="review"] .caption {
+  :is([data-view="review"], [data-view="lesson"]) .caption {
     position: absolute; top: 0; left: 11.5rem; right: 19.2rem; height: 3rem; padding: 0; line-height: 3rem; text-align: center;
   }
 }

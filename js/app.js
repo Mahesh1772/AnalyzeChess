@@ -698,12 +698,14 @@ function byHand(change) {
   $('detail').setAttribute('aria-live', 'off');
 }
 function goTo(at) {
+  if (inLesson()) return lesson.goTo(at);
   byHand(() => {
     state.line = state.trial = null;
     state.at = Math.max(0, Math.min(state.game.plies.length, at));
   });
 }
 function step(by) {
+  if (inLesson()) return lesson.step(by);
   if (!state.line && state.trial) {
     const { game, at } = state.trial;
     if (at + by <= game.from) return goTo(game.from);
@@ -758,7 +760,7 @@ $('last').addEventListener('click', () => goTo(Infinity));
 $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
-  if (inLesson()) return promoting && event.key === 'Escape' && cancelPromotion();
+  if (inLesson()) return lessonKey(event);
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
   if (document.querySelector('.menu:popover-open')) return; // A menu needs the arrow keys and Escape itself.
   if (promoting) return event.key === 'Escape' && cancelPromotion();
@@ -770,6 +772,15 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
   action();
 });
+
+function lessonKey(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('.menu:popover-open')) return;
+  if (promoting) return event.key === 'Escape' && cancelPromotion();
+  const action = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity) }[event.key];
+  if (!action) return;
+  event.preventDefault();
+  action();
+}
 
 // ---------- Trying other moves ----------
 
@@ -896,11 +907,14 @@ function moved(orig, dest) {
 const APART = 130; // Least milliseconds between two moves that sound while running ahead.
 let heard = null; // the moves on the board when it last made a sound
 let knocked = -Infinity; // when that was
-/** Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it sounds like. */
-function hear({ moves, last }) {
+/**
+ * Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it
+ * sounds like. `passing`: only on the way to another move, so it may be left out.
+ */
+function hear({ moves, last, passing = forward && state.at !== forward.goal }) {
   const now = moves.join(' ');
-  const passing = forward && state.at !== forward.goal && performance.now() - knocked < APART;
-  if (heard !== null && heard !== now && moves.length && !passing) {
+  const skipped = passing && performance.now() - knocked < APART;
+  if (heard !== null && heard !== now && moves.length && !skipped) {
     knocked = performance.now();
     sounds.play(heard.slice(0, heard.lastIndexOf(' ')) === now ? 'move' : soundFor(last));
   }
@@ -970,12 +984,17 @@ function chooseVoice(id) {
   said = null; // Read the move on the board straight away, as a sample.
   showVoice();
   if (document.body.dataset.view === 'review') render();
+  if (inLesson() && id !== 'off') lesson.read();
 }
 let voiceNews = null;
 function showVoice() {
   const on = voice.kind !== 'off';
   $('voice').classList.toggle('on', on);
   $('voice').title = on ? 'Moves are read aloud' : 'Read moves aloud';
+  // In a lesson, one button offers to read it and later reads it again.
+  if (on) $('lesson-voice').removeAttribute('popovertarget');
+  else $('lesson-voice').setAttribute('popovertarget', 'voice-menu');
+  $('lesson-voice').querySelector('span').textContent = on ? 'Read again' : 'Read aloud';
   for (const input of $('voice-choices').querySelectorAll('input')) input.checked = input.value === voice.kind;
   const { status, part, message } = voiceNews ?? {};
   const loading = on && status === 'loading';
@@ -987,18 +1006,25 @@ voice.onState((news) => {
   showVoice();
 });
 
+$('lesson-voice').addEventListener('click', () => voice.kind !== 'off' && lesson.read());
+
 // ---------- Menus ----------
 
-/** Open a menu under its button, inside the window. Low on the screen, it goes above the button. */
+/** Open a menu by the button that was pressed for it, inside the window. Low on the screen, it goes above the button. */
 function placeMenu(name) {
+  let opener = $(name);
+  for (const button of document.querySelectorAll(`[popovertarget="${name}-menu"]`)) {
+    button.addEventListener('click', () => (opener = button));
+  }
   $(`${name}-menu`).addEventListener('beforetoggle', (event) => {
     if (event.newState !== 'open') return;
-    const box = $(name).getBoundingClientRect();
+    const box = opener.getBoundingClientRect();
     const room = document.documentElement.clientWidth;
     const width = Math.min(352, room - 16);
     const above = box.top > innerHeight * 0.55;
     Object.assign($(`${name}-menu`).style, {
-      width: `${width}px`, top: above ? 'auto' : `${box.bottom + 6}px`, bottom: above ? `${innerHeight - box.top + 6}px` : 'auto', left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+      width: `${width}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+      top: above ? 'auto' : `${box.bottom + 6}px`, bottom: above ? `${innerHeight - box.top + 6}px` : 'auto',
     });
   });
 }
@@ -1078,8 +1104,19 @@ const lesson = lessons({
     movesRow: (...about) => movesRow(...about),
     players: (game, flipped, fen) => renderPlayers(game, flipped, fen),
     caption: (text) => ($('caption').textContent = text),
-    sound: (ply) => sounds.play(soundFor(ply)),
+    hear: (here) => hear(here),
+    glide: (pace) => glide(pace),
+    calm: () => calm.matches,
+    steps({ back, on }) {
+      $('first').disabled = $('prev').disabled = !back;
+      $('next').disabled = $('last').disabled = !on;
+    },
+    say: (text) => voice.kind !== 'off' && say(text),
+    hush: () => hush(),
     clear() {
+      heard = null;
+      hush();
+      this.steps({ back: false, on: false });
       layBoard({ fen: START, flipped: false });
       renderPlayers(null, false);
       $('caption').textContent = '';

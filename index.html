@@ -178,7 +178,10 @@
     <section id="lesson" class="review lesson" aria-label="Lesson" hidden>
       <div class="status">
         <div class="status-text"><b id="lesson-main"></b><span id="lesson-side"></span></div>
-        <button type="button" class="button" id="lesson-leave">Leave</button>
+        <div class="status-buttons">
+          <button type="button" class="button" id="lesson-voice" popovertarget="voice-menu"><svg aria-hidden="true"><use href="#i-voice"/></svg><span>Read aloud</span></button>
+          <button type="button" class="button" id="lesson-leave">Leave</button>
+        </div>
         <div class="bar" id="lesson-bar" role="progressbar" aria-label="Lesson" aria-valuemin="0" aria-valuemax="100"><i></i></div>
       </div>
       <div id="lesson-detail" class="detail" aria-live="polite"></div>
