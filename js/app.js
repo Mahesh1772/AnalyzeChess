@@ -761,7 +761,7 @@ function showSound() {
   $('sound').querySelector('use').setAttribute('href', sounds.on ? '#i-sound' : '#i-mute');
 }
 $('sound').addEventListener('click', () => {
-  sounds.set(!sounds.on);
+  sounds.on = !sounds.on;
   sounds.play('move');
   showSound();
 });
