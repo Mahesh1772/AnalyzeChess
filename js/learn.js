@@ -157,12 +157,11 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
         },
       });
       if (!found.length) {
-        tell(rows.length ? 'No new games found. New ones can take up to 12 hours to show up on Chess.com\'s side.'
+        tell(rows.length ? 'No new games found. If you just finished one, try again in a few minutes.'
           : 'No games of that kind found in the last 12 months played.', true);
         return;
       }
-      memory.set('chesscom', name);
-      addName(name);
+      learn.username = name;
       tell(`Saving ${plural(found.length, 'game')}.`);
       await keepAll(found, mine.signal);
       tell(`Added ${plural(found.length, 'game')}.`);
@@ -314,9 +313,19 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
     drawHabits();
   }
 
-  return {
+  const learn = {
     refresh,
     draw,
+    /** The Chess.com name of whoever is signed in, or ''. */
+    get username() {
+      return memory?.get('chesscom') ?? '';
+    },
+    set username(name) {
+      memory.set('chesscom', name);
+      addName(name);
+      $('chesscom').value = name;
+      draw();
+    },
     /** Someone signed in, or null when they left. */
     use(user) {
       asked++;
@@ -354,4 +363,5 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       draw();
     },
   };
+  return learn;
 }

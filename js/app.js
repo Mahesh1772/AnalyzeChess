@@ -16,6 +16,7 @@ import { el } from './dom.js';
 import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
 import { DEPTH, DEPTH_NAME, historyOf, packReview, rowFor, unpackEvals } from './history.js';
 import { gameFrom, reviewQueue } from './queue.js';
+import { latestGame } from './latest.js';
 import { learning, PASTE } from './learn.js';
 import { lessons } from './lesson.js';
 
@@ -55,6 +56,7 @@ let games = [];
 let previewTimer = 0;
 
 function readInput() {
+  latest.close(); // Someone brought a game of their own.
   games = splitGames($('pgn').value);
   $('picker').hidden = games.length < 2;
   if (games.length > 1) {
@@ -81,19 +83,24 @@ function showAll() {
 }
 const chosenText = () => (games.length > 1 ? games[Number($('which').value) || 0] : $('pgn').value);
 
+let offered = null; // a game from Chess.com that someone is being asked about
 /** Put the pasted game's last position on the board, so people can see it is the right one. */
 function preview() {
   if (document.body.dataset.view !== 'setup') return;
   let game = null;
-  if ($('pgn').value.trim()) {
+  const text = offered ?? ($('pgn').value.trim() && chosenText());
+  if (text) {
     try {
-      game = parseGame(chosenText());
+      game = parseGame(text);
     } catch {
       // Problems are explained when the form is sent, not while typing.
     }
   }
-  if (game) fillRatings(game);
-  else if (!$('pgn').value.trim()) clearRatings();
+  // A game that is only being asked about leaves the form as it is.
+  if (!offered) {
+    if (game) fillRatings(game);
+    else if (!$('pgn').value.trim()) clearRatings();
+  }
   const last = game?.plies.at(-1);
   if (board.state.orientation === 'white') board.cancelMove(); // Same as in renderBoard.
   board.set({
@@ -102,8 +109,11 @@ function preview() {
   board.setAutoShapes([]);
   drawn = shaped = '';
   renderEval(null, null, false);
-  previewed = game;
-  showRatings();
+  if (offered) renderPlayers(game, false);
+  else {
+    previewed = game;
+    showRatings();
+  }
   $('caption').replaceChildren(
     ...(game
       ? [
@@ -298,6 +308,7 @@ function lay(game, known) {
 }
 
 async function start(game, presetName, pgn) {
+  latest.close();
   queue.pause(); // This one has someone waiting for it.
   const preset = PRESETS[presetName];
   const run = new AbortController();
@@ -930,6 +941,19 @@ const queue = reviewQueue({
     if (!$('games').hidden) loadGames(false);
   },
 });
+const latest = latestGame({
+  who: { get: () => learn.username, set: (name) => (learn.username = name) },
+  onOffer(pgn) {
+    offered = pgn;
+    preview();
+  },
+  onTake(pgn) {
+    $('pgn').value = pgn;
+    showError(null);
+    readInput();
+    $('form').requestSubmit();
+  },
+});
 const learn = learning({ history, queue, openings, onGames: () => loadGames(false), onLesson: openLesson });
 
 /** What a lesson may do with the board and the names beside it. */
@@ -1012,6 +1036,7 @@ account.onChange(() => {
   if (id !== known) {
     known = id;
     learn.use(account.user);
+    latest.use(account.user);
     listed = [];
     $('games-list').replaceChildren();
     if (!id) {

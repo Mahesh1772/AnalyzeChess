@@ -256,6 +256,9 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 .card .link { font-size: inherit; }
 .card .bar { background: color-mix(in oklab, var(--accent) 22%, var(--raised)); }
 .kicker { font-weight: 600; }
+.latest { margin-top: 1.4rem; }
+.latest .fine:empty { display: none; }
+.latest .error, .setup .latest form { margin: 0; }
 .habits { padding: 0; list-style: none; }
 .habits li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid var(--rule); }
 .habits .button { padding-block: 0.25rem; font-size: 0.95rem; }

@@ -34,11 +34,13 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 Signing in saves every game you analyze, and its review when it is done. A saved review opens again on any device without
 running the engine. Pasting the same game again updates it, and a quick review never replaces a deeper one.
 
-### Many games at once
+### Getting games in
 
 - **From Chess.com**: type a username in My games to get the last 20 games. This uses Chess.com's
   [public API](https://support.chess.com/en/articles/9650547), which needs no key and is asked for one thing at a time.
-  New games can take up to 12 hours to show up there. Browsers that say they are automated ("HeadlessChrome") are refused.
+  Browsers that say they are automated ("HeadlessChrome") are refused.
+- **Only the latest one**: New game has a button that looks up your last game, says when it ended, and asks if it is the
+  right one before reviewing it. New games are usually listed within a minute. Chess.com only promises 12 hours.
 - **From anywhere else**: paste a PGN with several games, or open a file, and press Review all. It takes up to 40 at a time.
 
 They are reviewed one after the other at the Quick setting, about half a minute each on a laptop. Each review is saved
