@@ -98,11 +98,11 @@ The cutoffs are the ones [chess.com publishes](https://support.chess.com/en/arti
 | 10 to 20 | Mistake |
 | 20 or more | Blunder |
 
-- **Brilliant**: a sound piece sacrifice, when the player is not in a bad position and was not winning anyway.
-- **Great**: the one move that keeps or changes the result, unless it was obvious (a recapture, a free piece, leaving check).
-- **Miss**: the opponent slipped, or there was a forced mate, and the player let the chance go without ending up worse.
+- **Masterpiece**: a sound piece sacrifice, when the player is not in a bad position and was not winning anyway.
+- **Clutch**: the one move that keeps or changes the result, unless it was obvious (a recapture, a free piece, leaving check).
+- **Missed chance**: the opponent slipped, or there was a forced mate, and the player let the chance go without ending up worse.
 
-Chess.com describes these three only in words, so the exact rules here are our own reading of them.
+The names and exact rules of these three are our own. Chess.com has labels like them, but describes those only in words.
 Its "Tricky" label is not included.
 
 ### Winning chances depend on rating

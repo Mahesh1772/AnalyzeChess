@@ -4,6 +4,7 @@
 import { Chess } from '../vendor/chess.js/chess.js';
 import { ideaOf, purposeOf } from './ideas.js';
 import { VALUE } from './tactics.js';
+import { title } from './labels.js';
 import { formatScore, isError, mateFor, winFor } from './score.js';
 
 const SIDE = { w: 'White', b: 'Black' };
@@ -146,6 +147,7 @@ export function explain({ game, evals, moves, index }) {
   const show = (text) => reasons.push(text);
   const previous = index > 0 ? moves[index - 1] : null;
   const foeSlipped = previous && ['mistake', 'blunder', 'miss'].includes(previous.label);
+  const slip = foeSlipped && title(previous.label).toLowerCase();
   const second = before.lines.find((l) => l.pv[0] !== before.best);
 
   if (after.score.mated) {
@@ -163,7 +165,7 @@ export function explain({ game, evals, moves, index }) {
     if (move.best === ply.uci && second) sayRunnerUp();
   } else if (move.label === 'great') {
     sayRunnerUp();
-    if (foeSlipped) say(`It takes advantage of ${SIDE[foe]}'s ${previous.label}.`);
+    if (foeSlipped) say(`It takes advantage of ${SIDE[foe]}'s ${slip}.`);
   } else if (move.label === 'best') {
     const gap = second ? winFor(top.score, me, move.curve) - winFor(second.score, me, move.curve) : 0;
     if (gap >= 10) {
@@ -171,7 +173,7 @@ export function explain({ game, evals, moves, index }) {
     } else {
       show("The engine's first choice.");
     }
-    if (foeSlipped) say(`It takes advantage of ${SIDE[foe]}'s ${previous.label}.`);
+    if (foeSlipped) say(`It takes advantage of ${SIDE[foe]}'s ${slip}.`);
   } else if (move.label === 'excellent') {
     show(`Practically as good as the engine's first choice, ${bestSan}.`);
   } else if (move.label === 'good') {
@@ -186,7 +188,7 @@ export function explain({ game, evals, moves, index }) {
 
   if (isError(move.label)) {
     explainError();
-    if (foeSlipped) say(`${SIDE[foe]}'s previous move was a ${previous.label}, so this was the chance to punish it.`);
+    if (foeSlipped) say(`${SIDE[foe]}'s previous move was a ${slip}, so this was the chance to punish it.`);
     say(describeChange(before.score, after.score));
   }
   return { idea, reasons, aloud, better, reply };

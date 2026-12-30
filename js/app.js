@@ -1444,7 +1444,7 @@ function overviewText() {
   const errors = state.moves.filter((m) => isError(m?.label)).length;
   const worth = errors
     ? `${plural(errors, 'move')} worth a look.`
-    : 'No inaccuracies, misses, mistakes or blunders by either side.';
+    : 'No inaccuracies, missed chances, mistakes or blunders by either side.';
   switch (state.status) {
     case 'starting': return 'Key moments show up here as the engine finds them.';
     case 'download': return draftReady()
