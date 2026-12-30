@@ -15,6 +15,8 @@ import { SUPABASE } from './config.js';
 import { el } from './dom.js';
 import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
 import { DEPTH, DEPTH_NAME, historyOf, packReview, rowFor, unpackEvals } from './history.js';
+import { gameFrom, reviewQueue } from './queue.js';
+import { learning, PASTE } from './learn.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -63,8 +65,18 @@ function readInput() {
       }),
     );
   }
+  showAll();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(preview, 120);
+}
+/** Many games at once are only worth reviewing where the reviews can be kept. */
+function showAll() {
+  const some = Math.min(games.length, PASTE);
+  $('review-all').hidden = !account.user;
+  $('review-all').textContent = `Review ${some < games.length ? `the first ${some}` : `all ${some}`} games`;
+  $('all-note').textContent = !account.available ? ''
+    : account.user ? 'Or review them one after the other, at the Quick setting. They are kept in My games.'
+      : 'Sign in to review all of them in one go and learn from your own mistakes.';
 }
 const chosenText = () => (games.length > 1 ? games[Number($('which').value) || 0] : $('pgn').value);
 
@@ -242,6 +254,7 @@ function showSetup() {
   stayAwake(false);
   setView('setup');
   showTab('new');
+  queue.resume();
   document.title = 'AnalyzeChess: free game review';
   preview();
 }
@@ -259,6 +272,7 @@ $('stop').addEventListener('click', () => {
 
 const draftReady = () => state.moves.length > 0 && state.moves.every(Boolean);
 const running = () => state.run !== null;
+const working = () => running() || queue.state.busy;
 
 const openings = () => loadOpenings(new URL('../data/openings.json', import.meta.url)).catch((err) => {
   console.warn(err); // Only names and "book" labels are lost.
@@ -282,6 +296,7 @@ function lay(game, known) {
 }
 
 async function start(game, presetName, pgn) {
+  queue.pause(); // This one has someone waiting for it.
   const preset = PRESETS[presetName];
   const run = new AbortController();
   lay(game, { run, pgn, depth: DEPTH[presetName], status: 'starting' });
@@ -438,6 +453,7 @@ function finish(status) {
   state.status = status;
   if (state.auto === 'replay' || state.auto === 'tour') setAuto(null);
   stayAwake(false);
+  queue.resume();
   if (status === 'done') state.fresh = state.evals.map(() => true);
   showOutcome();
   // Keep the space so nothing moves, but take the button out of reach.
@@ -482,7 +498,7 @@ let lock = null;
 async function stayAwake(on) {
   try {
     if (on && !document.hidden) lock = await navigator.wakeLock?.request('screen');
-    if (!on || !running()) {
+    if (!on || !working()) {
       await lock?.release();
       lock = null;
     }
@@ -491,7 +507,7 @@ async function stayAwake(on) {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && running()) stayAwake(true);
+  if (!document.hidden && working()) stayAwake(true);
 });
 
 // ---------- The board moving by itself ----------
@@ -896,6 +912,33 @@ const account = accounts();
 const history = () => (account.user ? historyOf(account.client) : null);
 let known = null; // the id of the person whose games are listed
 
+let queueing = false;
+const queue = reviewQueue({
+  start: ({ signal }) => startEngines('compact', { signal }),
+  openings,
+  onChange() {
+    if (queueing !== queue.state.busy) stayAwake(queueing = queue.state.busy);
+    learn.draw();
+  },
+  onSaved(row, lessons) {
+    learn.reviewed(row, lessons);
+    if (!$('games').hidden) loadGames(false);
+  },
+});
+const learn = learning({ history, queue, onGames: () => loadGames(false) });
+$('review-all').addEventListener('click', async () => {
+  $('review-all').disabled = true;
+  try {
+    const added = await learn.addAll(games);
+    if (added) openGames();
+    else showError('These games are already in My games, or could not be read.');
+  } catch (err) {
+    console.warn(err);
+    showError('These games could not be saved. Check your connection and try again.');
+  }
+  $('review-all').disabled = false;
+});
+
 function showAccount() {
   $('account').hidden = !account.available;
   if (!account.available) return;
@@ -903,6 +946,7 @@ function showAccount() {
   $('account').classList.toggle('on', Boolean(user));
   $('account').title = user ? `Signed in as ${accountName(user)}` : 'Sign in';
   $('tabs').hidden = !user;
+  showAll();
   $('kept-where').textContent = user ? 'The game and its review are saved in My games.' : 'Your game stays on your device.';
   $('account-error').textContent = error ?? '';
   $('account-error').hidden = !error;
@@ -915,7 +959,7 @@ function showAccount() {
     buttons(button('My games', openGames, running()), button('Sign out', signOut)), wait ?? '',
   ] : [
     el('h2', {}, 'Sign in to keep your games'),
-    el('p', { class: 'fine' }, 'Your games and reviews are saved, so you can open them again on any device. Without an account, they stay on this one.'),
+    el('p', { class: 'fine' }, 'Your games and reviews are saved, so you can open them again on any device and learn from the mistakes you repeat. Without an account, they stay on this one.'),
     buttons(...SUPABASE.providers.map((id) => button(`Continue with ${PROVIDERS[id]}`, () => signIn(id), running()))), wait ?? '',
   ]));
 }
@@ -925,6 +969,7 @@ account.onChange(() => {
   const id = account.user?.id ?? null;
   if (id !== known) {
     known = id;
+    learn.use(account.user);
     listed = [];
     $('games-list').replaceChildren();
     if (!id) {
@@ -1042,6 +1087,7 @@ function openGames() {
   showTab('games');
   $('games-title').focus({ preventScroll: true });
   loadGames(false);
+  learn.refresh();
 }
 async function loadGames(more) {
   const games = history();
@@ -1067,6 +1113,7 @@ function showGames(more) {
     more ? el('button', { type: 'button', class: 'link', onclick: () => loadGames(true) }, 'Show more') : '',
     listed.length ? twice('Delete all my games', 'Really delete all of them?', { class: 'link' }, async () => {
       await history().removeAll();
+      learn.removedAll();
       await loadGames(false);
     }) : '',
   );
@@ -1086,6 +1133,7 @@ function gameItem(row) {
       el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', '))),
     twice(icon('#i-bin'), 'Delete?', { class: 'delete', 'aria-label': `Delete ${names}`, title: 'Delete this game' }, async () => {
       await history().remove(row.id);
+      learn.removed(row.id);
       listed = listed.filter((l) => l !== row);
       await loadGames(false);
     }));
@@ -1135,10 +1183,8 @@ async function openGame(id, button) {
 }
 /** Show a saved review without the engine. A game that has none yet goes back into the form. */
 async function showRow(row, mine = false) {
-  const parsed = parseGame(row.pgn);
-  const ratings = { white: row.white_rating, black: row.black_rating, site: row.rating_site ?? siteOf(parsed.headers) };
-  fillForm(row.pgn, ratings);
-  const game = withRatings(parsed, ratings);
+  const game = gameFrom(row);
+  fillForm(row.pgn, { white: row.white_rating, black: row.black_rating, site: game.headers.RatingSite });
   const evals = row.review && unpackEvals(row.review, game);
   if (!evals) return showSetup();
   const book = await openings();
@@ -1676,4 +1722,4 @@ window.addEventListener('pageshow', (event) => {
   showAccount();
 });
 
-askForThreads(() => state.run === null && !account.busy && !$('pgn').value.trim());
+askForThreads(() => !working() && !account.busy && !$('pgn').value.trim());

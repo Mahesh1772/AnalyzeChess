@@ -81,6 +81,8 @@
         <div id="picker" hidden>
           <label for="which" class="field-label">Which game?</label>
           <select id="which"></select>
+          <p class="fine" id="all-note"></p>
+          <button type="button" class="button" id="review-all" hidden></button>
         </div>
         <p id="error" class="error" role="alert" hidden></p>
 
@@ -116,10 +118,22 @@
       </div>
       <div id="games" hidden>
         <h1 id="games-title" tabindex="-1">My games</h1>
+        <div id="queue" class="status queue" hidden></div>
+        <form id="import" class="import">
+          <label for="chesscom" class="field-label">Your Chess.com username</label>
+          <div class="import-row">
+            <input id="chesscom" type="text" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="import-status import-note">
+            <button type="submit" class="button" id="import-go">Get my last 20 games</button>
+          </div>
+          <label class="check"><input id="bullet" type="checkbox"> Include bullet games</label>
+          <p id="import-status" class="fine" role="status"></p>
+          <p id="import-note" class="fine">Only public games are read, and nothing is sent to Chess.com but the username. For games from anywhere else, paste them under New game.</p>
+        </form>
         <p id="games-status" class="lead" role="status"></p>
         <ul id="games-list" class="games"></ul>
         <div class="under-field" id="games-more"></div>
       </div>
+      <p class="fine independent">AnalyzeChess is an independent project. It is not affiliated with or endorsed by Chess.com or Lichess.</p>
     </section>
 
     <section id="review" class="review" aria-label="Review" hidden>
