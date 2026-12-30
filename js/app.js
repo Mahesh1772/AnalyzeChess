@@ -87,7 +87,7 @@ function preview() {
   if (game) fillRatings(game);
   else if (!$('pgn').value.trim()) clearRatings();
   const last = game?.plies.at(-1);
-  board.cancelMove();
+  if (board.state.orientation === 'white') board.cancelMove(); // Same as in renderBoard.
   board.set({
     viewOnly: true, fen: last?.fenAfter ?? START, orientation: 'white', lastMove: last ? [last.from, last.to] : undefined,
   });
@@ -870,6 +870,24 @@ function buildBoard() {
   calm.addEventListener('change', () => board.set({ animation: { enabled: !calm.matches } }));
 }
 
+/**
+ * An arrow for the better move. The board's own arrows are always straight, so
+ * a knight's is drawn here: two squares along, then one across, like the piece moves.
+ */
+function betterArrow(uci) {
+  const [orig, dest] = [uci.slice(0, 2), uci.slice(2, 4)];
+  const turn = state.flipped ? -1 : 1;
+  const x = (dest.charCodeAt(0) - orig.charCodeAt(0)) * turn;
+  const y = (orig[1] - dest[1]) * turn;
+  if (Math.abs(x * y) !== 2) return { orig, dest, brush: 'better' };
+  // A square is 100 wide and this starts in the middle of one. The sizes match the straight arrows.
+  const long = Math.abs(x) > Math.abs(y) ? [x * 100, 0] : [0, y * 100];
+  const [across, down] = long[0] ? [0, y] : [x, 0];
+  const angle = (Math.atan2(down, across) * 180) / Math.PI;
+  const html = `<g class="knight-arrow"><path d="M50 50l${long.join(' ')}l${across * 60} ${down * 60}"/>`
+    + `<path class="head" transform="translate(${50 + x * 100} ${50 + y * 100}) rotate(${angle})" d="M-51-34.500V34.500L1 0z"/></g>`;
+  return { orig, customSvg: { html, center: 'orig' } };
+}
 let drawn = '';
 let shaped = '';
 /** The engine reports many times a second. The board is only touched for real changes, or it would drop a piece being dragged. */
@@ -879,7 +897,9 @@ function renderBoard({ fen, last }, { game, at, moves }) {
   if (position !== drawn) {
     drawn = position;
     closePromotion();
-    board.cancelMove();
+    // Turning the board lets go of any piece by itself. Doing it here as well would queue a redraw
+    // of the old board, after which the library takes the new arrows for drawn.
+    if (board.state.orientation === orientation) board.cancelMove();
     const color = fen.split(' ')[1] === 'w' ? 'white' : 'black';
     board.set({
       viewOnly: false, fen, orientation, turnColor: color, movable: { color, dests: destsOf(fen) },
@@ -892,9 +912,7 @@ function renderBoard({ fen, last }, { game, at, moves }) {
   if (marks === shaped) return;
   shaped = marks;
   const shapes = [];
-  if (move && isError(move.label) && move.best) {
-    shapes.push({ orig: move.best.slice(0, 2), dest: move.best.slice(2, 4), brush: 'better' });
-  }
+  if (move && isError(move.label) && move.best) shapes.push(betterArrow(move.best));
   if (move) {
     // On the corner of the square, but inside the board at its edges.
     const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;

@@ -145,6 +145,10 @@ cg-board square.move-dest.hover { background: rgb(38 26 35 / 0.24); }
 [data-view="setup"] .cg-wrap.manipulable cg-board { cursor: default; }
 /* The arrow and the badges are opaque enough to read over any piece. */
 .cg-wrap .cg-shapes { opacity: 0.82; }
+/* The same arrow as the board draws, with a corner in it. */
+.knight-arrow { opacity: 0.82; }
+.knight-arrow path { fill: none; stroke: #1f7a45; stroke-width: 17.2; stroke-linejoin: round; stroke-linecap: round; }
+.knight-arrow .head { fill: #1f7a45; stroke: none; }
 /* Coordinates sit inside their own square at any board size. */
 .cg-wrap coords { font: 650 0.65rem/1.3 Archivo, sans-serif; opacity: 1; }
 .cg-wrap coords.ranks { top: 0; left: 3px; }
