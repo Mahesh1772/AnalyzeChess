@@ -990,9 +990,9 @@ function openLesson(about) {
 $('review-all').addEventListener('click', async () => {
   $('review-all').disabled = true;
   try {
-    const added = await learn.addAll(games);
+    const { added, text } = await learn.addAll(games);
     if (added) openGames();
-    else showError('These games are already in My games, or could not be read.');
+    else showError(text);
   } catch (err) {
     console.warn(err);
     showError('These games could not be saved. Check your connection and try again.');
@@ -1123,8 +1123,11 @@ async function keep(depth) {
   };
   show('saving');
   try {
-    await games.save(await rowFor(pgn, game), depth, found);
+    const row = await rowFor(pgn, game);
+    await games.save(row, depth, found);
     show('saved');
+    // The game itself is safe by now, so a failure here is no reason to say otherwise.
+    if (depth) learn.makeRoom(row.fingerprint).catch((err) => console.warn(err));
   } catch (err) {
     console.warn(err);
     show('failed'); // A game that could not be saved at the start gets another try with its review.

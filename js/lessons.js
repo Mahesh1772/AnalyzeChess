@@ -153,6 +153,18 @@ export function sideIn({ white, black }, names) {
   return w === b ? null : w ? 'w' : 'b';
 }
 
+/**
+ * The games that go when only `room` are kept, the oldest last. Someone's own games go by
+ * when they were played. Any others, such as a famous game from 1858, go by when they were
+ * saved, and so do games without a date. A row that isn't saved yet counts as saved `now`.
+ */
+export function oldestOf(rows, names, room, now = new Date().toISOString()) {
+  const saved = (row) => row.saved_at ?? now;
+  const day = (row) => (sideIn(row, names) && /^\d{4}\.\d\d\.\d\d$/.test(row.played_on ?? '')
+    ? row.played_on.replaceAll('.', '-') : saved(row).slice(0, 10));
+  return [...rows].sort((a, b) => day(b).localeCompare(day(a)) || saved(b).localeCompare(saved(a))).slice(room);
+}
+
 // ---- Habits ----
 
 /** "2025.09.13" sorts as it is. Unknown dates go last. */

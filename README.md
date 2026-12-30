@@ -46,6 +46,9 @@ running the engine. Pasting the same game again updates it, and a quick review n
 They are reviewed one after the other at the Quick setting, about half a minute each on a laptop. Each review is saved
 as it is done, so the rest can wait for another day.
 
+My games keeps 100 games. When there are more, the oldest are deleted, reviews included. Your own games go by when you played
+them, and any others by when you saved them. A game you just reviewed always stays.
+
 ### Learning from your games
 
 From 20 reviewed games on, My games shows the habit that costs you the most, and opens a lesson on it: up to three of
@@ -55,7 +58,7 @@ because in a real game nobody says when there is something to find. Any good mov
 
 - `js/lessons.js` files each mistake under a habit: loose pieces, walking into tactics, missed material, mates allowed
   or missed, the opening, the endgame. What fits none of them is counted, but not taught.
-- A habit has to show up in 4 different games, and in at least one game out of ten. Only the latest 100 games count.
+- A habit has to show up in 4 different games, and in at least one game out of ten.
 - There is no comparison with other players yet, so it says what costs you the most, not what is unusual for your rating.
 - Lesson progress and the names you go by are kept in the browser, so they don't follow you to another device.
 

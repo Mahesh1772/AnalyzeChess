@@ -98,6 +98,12 @@ test('many games are kept in a few requests, the first one on top', async () => 
   assert.ok(sent.flat().every((r) => !('depth' in r) && !('review' in r)));
 });
 
+test('removes exactly the games it is told to', async () => {
+  const client = fakeClient({ data: null });
+  await historyOf(client).removeMany(['a', 'b']);
+  assert.deepEqual(client.calls.slice(1), [['delete'], ['in', 'id', ['a', 'b']]]);
+});
+
 test('lists a page at a time and passes on failures', async () => {
   const rows = Array.from({ length: PAGE + 1 }, (_, id) => ({ id }));
   const page = await historyOf(fakeClient({ data: rows })).list();

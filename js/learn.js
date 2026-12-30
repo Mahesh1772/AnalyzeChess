@@ -1,8 +1,8 @@
 // The top of "My games": getting many games in, and reviewing them one by one.
 import { ImportError, recentGames, usernameIn } from './chesscom.js';
 import { el } from './dom.js';
-import { DEPTH, rowFor, unpackEvals } from './history.js';
-import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, playersIn, report, THEMES } from './lessons.js';
+import { DEPTH, ROOM, rowFor, unpackEvals } from './history.js';
+import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, oldestOf, playersIn, report, THEMES } from './lessons.js';
 import { parseGame } from './pgn.js';
 import { gameFrom, unreviewed } from './queue.js';
 import { judge } from './review.js';
@@ -75,20 +75,41 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
   let importing = null;
   let asked = 0;
 
-  /** Read everything again. Only the latest answer counts. */
+  /** Read everything again. Only the latest answer counts. Resolves to whether this was it. */
   async function refresh() {
     const games = history();
-    if (!games) return;
+    if (!games) return false;
     const turn = ++asked;
+    let fresh = false;
     try {
       const found = await games.overview();
-      if (turn !== asked) return;
+      if (turn !== asked) return false;
       rows = found;
+      fresh = true;
     } catch (err) {
       console.warn(err); // The list below says so when the games can't be reached.
     }
     draw();
     readOld(turn);
+    return fresh;
+  }
+
+  /**
+   * Delete the oldest games beyond ROOM, but never the one with this fingerprint. Resolves to how many went.
+   * Going by an outdated list could delete too many, so without a fresh one nothing is deleted.
+   */
+  async function makeRoom(spare = null) {
+    const games = history();
+    if (!await refresh()) return 0;
+    const safe = rows.filter((row) => row.fingerprint === spare);
+    const gone = oldestOf(rows.filter((row) => row.fingerprint !== spare), names(), ROOM - safe.length);
+    if (!gone.length) return 0;
+    await games.removeMany(gone.map((row) => row.id));
+    const ids = new Set(gone.map((row) => row.id));
+    rows = rows.filter((row) => !ids.has(row.id));
+    ids.forEach((id) => queue.drop(id));
+    draw();
+    return gone.length;
   }
 
   /** Reviews from before there were lessons get theirs now, one by one. */
@@ -115,15 +136,28 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
     }
   }
 
-  /** Save games and put them in line for a review, the newest first. */
+  /**
+   * Save games, make room for them, and put them in line for a review, the newest first.
+   * Any that would be the first to go again are not saved at all: { added, gone, left }.
+   */
   async function keepAll(found) {
     const games = history();
-    await games.saveMany(found);
-    await refresh();
-    const mine = new Set(found.map((row) => row.fingerprint));
+    const late = new Set(oldestOf([...rows, ...found], names(), ROOM));
+    const fit = found.filter((row) => !late.has(row));
+    if (!fit.length) return { added: 0, gone: 0, left: found.length };
+    await games.saveMany(fit);
+    const gone = await makeRoom();
+    const mine = new Set(fit.map((row) => row.fingerprint));
     queue.add(unreviewed(rows).filter((row) => mine.has(row.fingerprint)), games);
     onGames();
+    return { added: fit.length, gone, left: found.length - fit.length };
   }
+  /** What became of them, in words. */
+  const outcome = ({ added, gone, left }) => [
+    added ? `Added ${plural(added, 'game')}.` : '',
+    gone ? `Your ${gone === 1 ? 'oldest game was' : `${gone} oldest games were`} removed, to stay at ${ROOM}.` : '',
+    left ? `${plural(left, 'game')} ${left === 1 ? 'is' : 'are'} older than the ${ROOM} you have, so ${left === 1 ? 'it was' : 'they were'} left out.` : '',
+  ].filter(Boolean).join(' ');
 
   // ---------- Import ----------
 
@@ -173,9 +207,9 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       learn.username = name;
       tell(`Saving ${plural(found.length, 'game')}.`);
       mine.signal.throwIfAborted();
-      await keepAll(found);
+      const became = await keepAll(found);
       const had = all.length - found.length;
-      tell(`Added ${plural(found.length, 'game')}.${had ? ` The other ${had === 1 ? 'one was' : `${had} were`} already here.` : ''}`);
+      tell(`${outcome(became)}${had ? ` The other ${had === 1 ? 'one was' : `${had} were`} already here.` : ''}`);
     } catch (err) {
       if (mine.signal.aborted) return;
       if (!(err instanceof ImportError)) console.warn(err);
@@ -331,6 +365,7 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
   const learn = {
     refresh,
     draw,
+    makeRoom,
     /** The Chess.com name of whoever is signed in, or ''. */
     get username() {
       return memory?.get('chesscom') ?? '';
@@ -354,12 +389,14 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       tell('');
       draw();
     },
-    /** Every game of a paste. Resolves to how many were new. */
+    /** Every game of a paste. Resolves to { added, text }: how many were saved, and what became of all of them. */
     async addAll(pgns) {
       await refresh();
       const found = await newRows(pgns.slice(0, PASTE), rows.map((row) => row.fingerprint));
-      if (found.length) await keepAll(found);
-      return found.length;
+      if (!found.length) return { added: 0, text: 'These games are already in My games, or could not be read.' };
+      const became = await keepAll(found);
+      tell(became.added ? outcome(became) : '');
+      return { added: became.added, text: outcome(became) };
     },
     /** A review was saved by the queue. */
     reviewed(row, lessons) {

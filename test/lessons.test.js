@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answered, keyOf, lessonsOf, likelyPlayer, noProgress, playersIn, report, sessionFor, sideIn, THEMES } from '../js/lessons.js';
+import { answered, keyOf, lessonsOf, likelyPlayer, noProgress, oldestOf, playersIn, report, sessionFor, sideIn, THEMES } from '../js/lessons.js';
 import { setup } from './helpers.js';
 
 /** The habit that one bad move is filed under. */
@@ -63,6 +63,24 @@ test('works out whose games these are', () => {
   assert.equal(sideIn(rows[1], ['ANN']), 'b');
   assert.equal(sideIn(rows[0], ['Zoe']), null);
   assert.equal(sideIn(rows[0], ['Ann', 'Ben']), null, 'both names are theirs');
+});
+
+test('the oldest games go first: own ones by when they were played, others by when they were saved', () => {
+  const at = (id, white, played_on, saved_at) => ({ id, white, black: 'Ben', played_on, saved_at });
+  const rows = [
+    at('old, saved last', 'Ann', '2025.01.01', '2026-06-03T00:00:00Z'),
+    at('new, saved first', 'Ann', '2026.05.01', '2026-06-01T00:00:00Z'),
+    at('famous', 'Morphy', '1858.11.02', '2026-06-02T00:00:00Z'),
+    at('no date', 'Ann', '2026.??.??', '2026-04-01T00:00:00Z'),
+    at('not saved yet', 'Ann', '2026.05.02', undefined),
+  ];
+  const gone = (room) => oldestOf(rows, ['ann'], room, '2026-06-04T00:00:00Z').map((r) => r.id);
+  assert.deepEqual(gone(0), ['famous', 'not saved yet', 'new, saved first', 'no date', 'old, saved last']);
+  assert.deepEqual(gone(4), ['old, saved last']);
+  assert.deepEqual(gone(5), []);
+  assert.deepEqual(gone(100), []);
+  const day = [at('early', 'Ann', '2026.05.01', '2026-06-01T00:00:00Z'), at('late', 'Ann', '2026.05.01', '2026-06-01T00:00:01Z')];
+  assert.deepEqual(oldestOf(day, ['Ann'], 1).map((r) => r.id), ['early'], 'same day: the one saved first');
 });
 
 const slip = (i, theme, loss = 20, more = {}) => ({ i, color: 'w', theme, loss, ...more });
