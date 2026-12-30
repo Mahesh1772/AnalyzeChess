@@ -74,6 +74,19 @@ test('a game without a review leaves an earlier review alone', async () => {
   assert.ok(!('depth' in sent) && !('review' in sent));
 });
 
+test('a review carries its lessons, and can be saved without moving the game up the list', async () => {
+  const game = parseGame(MATE);
+  const evals = [0, 0, 0].map((cp) => ({ score: { cp }, best: 'e2e4', depth: 9, lines: [{ score: { cp }, depth: 9, pv: ['e2e4'] }], pass: 2 }));
+  evals.push({ score: { mate: -1 }, best: 'd8h4', depth: 9, lines: [{ score: { mate: -1 }, depth: 9, pv: ['d8h4'] }], pass: 2 });
+  evals.push({ score: { mated: 'w' }, best: null, lines: [], depth: 0, pass: 3 });
+  const { lessons } = packReview({ game, evals, moves: judge(game, evals), accuracy: null, opening: null });
+  assert.deepEqual(lessons.slips.map((s) => [s.i, s.color, s.theme]), [[2, 'w', 'mated']]);
+
+  const client = fakeClient({ data: null });
+  await historyOf(client).saveReview('g1', DEPTH.quick, { v: 1 });
+  assert.deepEqual(client.calls.slice(1), [['update', { depth: 2, review: { v: 1 } }], ['eq', 'id', 'g1'], ['lte', 'depth', 2]]);
+});
+
 test('lists a page at a time and passes on failures', async () => {
   const rows = Array.from({ length: PAGE + 1 }, (_, id) => ({ id }));
   const page = await historyOf(fakeClient({ data: rows })).list();
