@@ -1,7 +1,7 @@
 import { Chessground } from '../vendor/chessground/chessground.min.js';
 import { parseGame, PgnError, readHeaders, siteOf, splitGames, withRatings } from './pgn.js';
 import { judge, PRESETS, review } from './review.js';
-import { formatScore, isError, LABELS, winPercent } from './score.js';
+import { formatScore, gameAccuracy, isError, LABELS, winPercent } from './score.js';
 import { explain } from './explain.js';
 import { loadOpenings } from './openings.js';
 import { startEngines } from './loader.js';
@@ -11,6 +11,10 @@ import { estimator, reviewClock, timeLeft } from './eta.js';
 import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
 import { soundFor, sounds } from './sound.js';
 import { voice, VOICES } from './voice.js';
+import { SUPABASE } from './config.js';
+import { el } from './dom.js';
+import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
+import { DEPTH, DEPTH_NAME, historyOf, packReview, rowFor, unpackEvals } from './history.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -19,18 +23,6 @@ const DOWNLOAD_MB = 95;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** Labels that get a mark in the move list, the squares and the graph. */
 const stands = (label) => isError(label) || label === 'brilliant' || label === 'great';
-
-/** Small DOM helper. Text always goes in as text, never as HTML. */
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key === 'class') node.className = value;
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (value !== undefined && value !== false) node.setAttribute(key, value === true ? '' : value);
-  }
-  node.append(...children.filter((c) => c !== null && c !== undefined));
-  return node;
-}
 
 const state = {
   game: null,
@@ -48,6 +40,9 @@ const state = {
   fresh: [], // positions checked again since the draft
   draftLabels: [],
   auto: null, // what moves the board by itself: replay, tour, play or null
+  pgn: '',
+  depth: DEPTH.none, // how far this review was asked to go, see DEPTH
+  mine: false, // opened from "My games"
 };
 let board = null;
 
@@ -219,7 +214,7 @@ $('form').addEventListener('submit', (event) => {
     if (Number.isNaN(black)) return showRatingError('b');
     const preset = new FormData($('form')).get('preset');
     rememberPreset(preset);
-    start(withRatings(game, { white, black, site: $('rating-site').value }), preset);
+    start(withRatings(game, { white, black, site: $('rating-site').value }), preset, chosenText().trim());
   } catch (err) {
     if (!(err instanceof PgnError)) console.error(err);
     showError(err instanceof PgnError ? err.message : 'This game could not be read.');
@@ -246,6 +241,7 @@ function showSetup() {
   closePromotion();
   stayAwake(false);
   setView('setup');
+  showTab('new');
   document.title = 'AnalyzeChess: free game review';
   preview();
 }
@@ -255,6 +251,7 @@ $('stop').addEventListener('click', () => {
   // The draft is already a usable review, so stopping keeps it.
   state.run?.abort();
   finish('stopped');
+  keep(DEPTH.early);
   render();
 });
 
@@ -263,22 +260,35 @@ $('stop').addEventListener('click', () => {
 const draftReady = () => state.moves.length > 0 && state.moves.every(Boolean);
 const running = () => state.run !== null;
 
-async function start(game, presetName) {
-  const preset = PRESETS[presetName];
-  const run = new AbortController();
+const openings = () => loadOpenings(new URL('../data/openings.json', import.meta.url)).catch((err) => {
+  console.warn(err); // Only names and "book" labels are lost.
+  return null;
+});
+
+/** Clear the desk for a game. What is known about it already comes in `known`. */
+function lay(game, known) {
   Object.assign(state, {
-    game, run, evals: new Array(game.plies.length + 1).fill(null), moves: [], accuracy: null,
-    opening: null, at: 0, line: null, trial: null, book: null, status: 'starting', fresh: [], draftLabels: [],
+    game, run: null, evals: new Array(game.plies.length + 1).fill(null), moves: [], accuracy: null,
+    opening: null, at: 0, line: null, trial: null, book: null, fresh: [], draftLabels: [], mine: false, ...known,
   });
   lookout?.close();
   lookout = openLookout();
   heard = null;
+  keeping = null;
+  $('save-again').hidden = true;
   setView('review');
+  buildMoves();
+  buildSquares();
+}
+
+async function start(game, presetName, pgn) {
+  const preset = PRESETS[presetName];
+  const run = new AbortController();
+  lay(game, { run, pgn, depth: DEPTH[presetName], status: 'starting' });
+  keep(DEPTH.none);
   $('stop').textContent = 'Stop';
   $('stop').classList.remove('spent');
   stayAwake(true);
-  buildMoves();
-  buildSquares();
   setStatus('Starting the engine', '', 0);
   setAuto(calm.matches ? null : 'replay');
   render();
@@ -287,10 +297,7 @@ async function start(game, presetName) {
   let early = null;
   const clock = reviewClock(preset, eventful);
   try {
-    const book = await loadOpenings(new URL('../data/openings.json', import.meta.url)).catch((err) => {
-      console.warn(err); // Only names and "book" labels are lost.
-      return null;
-    });
+    const book = await openings();
     if (state.run !== run) return;
     state.book = book;
     state.opening = book?.nameFor(game) ?? null;
@@ -391,6 +398,7 @@ function take(update, clock, early) {
     setStatus(early ? 'Checking the draft' : 'First look at every move', `${done} of ${total}`, part);
   } else if (phase === 'done') {
     finish('done');
+    keep(state.depth);
   } else {
     state.status = phase === 'recheck' ? 'deeper' : 'refine';
     state.fresh = update.evals.map((e, i) =>
@@ -431,16 +439,19 @@ function finish(status) {
   if (state.auto === 'replay' || state.auto === 'tour') setAuto(null);
   stayAwake(false);
   if (status === 'done') state.fresh = state.evals.map(() => true);
-  setStatus(
-    status === 'stopped' ? 'Finished early' : 'Review ready',
-    status === 'stopped' ? 'Parts of this are still a draft' : [resultText(state.game), lengthText(state.game)].filter(Boolean).join(', '),
-    1,
-  );
+  showOutcome();
   // Keep the space so nothing moves, but take the button out of reach.
   if (document.activeElement === $('stop')) $('next').focus({ preventScroll: true });
   $('stop').classList.add('spent');
   document.title = `${status === 'done' ? 'Ready: ' : ''}${matchTitle()}`;
   announce(status === 'done' ? 'The review is ready.' : 'Finished early.');
+}
+
+function showOutcome() {
+  const stopped = state.status === 'stopped';
+  const about = stopped ? 'Parts of this are still a draft' : [resultText(state.game), lengthText(state.game)].filter(Boolean).join(', ');
+  setStatus(stopped ? 'Finished early' : 'Review ready', [about, KEEPING[keeping?.status]].filter(Boolean).join('. '), 1);
+  $('save-again').hidden = keeping?.status !== 'failed';
 }
 
 const matchTitle = () => `${playerName('w')} vs ${playerName('b')}`;
@@ -852,6 +863,7 @@ function placeMenu(name) {
 }
 placeMenu('voice');
 placeMenu('pieces');
+placeMenu('account');
 
 // The pictures are in css/pieces.css. The first set is the default, also in index.html.
 const PIECE_SETS = [['merida', 'Merida'], ['celtic', 'Celtic'], ['fantasy', 'Fantasy']];
@@ -875,6 +887,269 @@ function choosePieces(id) {
   try {
     localStorage.setItem(PIECES_KEY, id);
   } catch { /* Storage is blocked. The choice still lasts until the page closes. */ }
+}
+
+// ---------- Account and My games ----------
+
+const account = accounts();
+/** Null for guests. */
+const history = () => (account.user ? historyOf(account.client) : null);
+let known = null; // the id of the person whose games are listed
+
+function showAccount() {
+  $('account').hidden = !account.available;
+  if (!account.available) return;
+  const { user, busy, error } = account;
+  $('account').classList.toggle('on', Boolean(user));
+  $('account').title = user ? `Signed in as ${accountName(user)}` : 'Sign in';
+  $('tabs').hidden = !user;
+  $('kept-where').textContent = user ? 'The game and its review are saved in My games.' : 'Your game stays on your device.';
+  $('account-error').textContent = error ?? '';
+  $('account-error').hidden = !error;
+  const button = (text, act, off = false) => el('button', { type: 'button', class: 'button', disabled: off, onclick: act }, text);
+  const buttons = (...all) => el('div', { class: 'menu-buttons' }, ...all);
+  // Both of these leave the page or the review, which would throw away what the engine is doing.
+  const wait = running() ? el('p', { class: 'fine' }, 'Available when this review has finished.') : null;
+  $('account-menu').replaceChildren(...(busy ? [el('p', { role: 'status' }, 'Signing in.')] : user ? [
+    el('h2', {}, `Signed in as ${accountName(user)}`),
+    buttons(button('My games', openGames, running()), button('Sign out', signOut)), wait ?? '',
+  ] : [
+    el('h2', {}, 'Sign in to keep your games'),
+    el('p', { class: 'fine' }, 'Your games and reviews are saved, so you can open them again on any device. Without an account, they stay on this one.'),
+    buttons(...SUPABASE.providers.map((id) => button(`Continue with ${PROVIDERS[id]}`, () => signIn(id), running()))), wait ?? '',
+  ]));
+}
+$('account-menu').addEventListener('beforetoggle', (event) => event.newState === 'open' && showAccount());
+
+account.onChange(() => {
+  const id = account.user?.id ?? null;
+  if (id !== known) {
+    known = id;
+    listed = [];
+    $('games-list').replaceChildren();
+    if (!id) {
+      // On a shared computer, the next person shouldn't find someone's games on the screen.
+      if (state.mine) {
+        $('pgn').value = '';
+        readInput();
+        showSetup();
+      }
+      showTab('new');
+    } else keepShown();
+  }
+  showAccount();
+});
+
+async function signOut() {
+  $('account-menu').hidePopover();
+  await account.signOut();
+}
+
+// Signing in goes to another page and back, so what was on the screen is put aside until then.
+const ASIDE = 'before-sign-in';
+async function signIn(provider) {
+  $('account-menu').querySelectorAll('button').forEach((b) => (b.disabled = true));
+  const reviewed = document.body.dataset.view === 'review';
+  const form = {
+    pgn: $('pgn').value, which: $('which').value, preset: new FormData($('form')).get('preset'),
+    white: RATING.w.value, black: RATING.b.value, site: $('rating-site').value,
+  };
+  const row = reviewed ? { ...await rowFor(state.pgn, state.game), ...packed(state.status === 'stopped' ? DEPTH.early : state.depth) } : null;
+  // A file with thousands of games can be too big to put aside. Then only the chosen one is.
+  for (const aside of [{ form, row }, { form: { ...form, pgn: chosenText(), which: '' }, row }]) {
+    try {
+      sessionStorage.setItem(ASIDE, JSON.stringify(aside));
+      break;
+    } catch { /* Try the smaller one, or leave without. */ }
+  }
+  if (!await account.signIn(provider)) sessionStorage.removeItem(ASIDE);
+  showAccount();
+}
+function takeBack() {
+  let aside = null;
+  try {
+    aside = JSON.parse(sessionStorage.getItem(ASIDE));
+    sessionStorage.removeItem(ASIDE);
+  } catch { /* Storage is blocked, so nothing was put aside. */ }
+  if (!aside) return;
+  const { form, row } = aside;
+  fillForm(form.pgn, form);
+  const preset = [...$('form').elements.preset].find((i) => i.value === form.preset);
+  if (preset) preset.checked = true;
+  // Whichever is ready last, the account or the review, sees to it that the review is saved.
+  if (row) showRow(row).then(keepShown, (err) => console.warn(err));
+}
+/** Put a game in the form, with ratings that may differ from the ones in its PGN. */
+function fillForm(pgn, { white, black, site, which }) {
+  $('pgn').value = pgn;
+  showError(null);
+  readInput();
+  if (which) $('which').value = which; // First, because the ratings belong to the chosen game.
+  try {
+    fillRatings(parseGame(chosenText()));
+  } catch { /* Not a whole game yet. */ }
+  RATING.w.value = white ?? '';
+  RATING.b.value = black ?? '';
+  if (site) $('rating-site').value = site;
+}
+
+const KEEPING = { saving: 'Saving', saved: 'Saved in My games', failed: 'Not saved' };
+let keeping = null; // { status } of the review on the screen
+const packed = (depth) => ({ depth, review: packReview(state) });
+/** Save the game on the screen, with its review unless `depth` says there is none yet. */
+async function keep(depth) {
+  const games = history();
+  if (!games) return;
+  const mine = (keeping = { depth, status: 'saving' });
+  const { game, pgn } = state;
+  // Taken now, because the person may open another game while this is on its way.
+  const { review: found } = depth ? packed(depth) : { review: null };
+  const show = (status) => {
+    mine.status = status;
+    if (keeping === mine && depth && document.body.dataset.view === 'review') showOutcome();
+  };
+  show('saving');
+  try {
+    await games.save(await rowFor(pgn, game), depth, found);
+    show('saved');
+  } catch (err) {
+    console.warn(err);
+    show('failed'); // A game that could not be saved at the start gets another try with its review.
+  }
+}
+/** Save a finished review that was made as a guest. */
+function keepShown() {
+  if (document.body.dataset.view !== 'review' || running() || !draftReady() || state.mine || keeping) return;
+  keep(state.status === 'stopped' ? DEPTH.early : state.depth);
+}
+$('save-again').addEventListener('click', () => keep(keeping.depth));
+
+function showTab(name) {
+  const games = name === 'games';
+  $('new').hidden = games;
+  $('games').hidden = !games;
+  $('tab-new').setAttribute('aria-pressed', String(!games));
+  $('tab-games').setAttribute('aria-pressed', String(games));
+}
+$('tab-new').addEventListener('click', () => showTab('new'));
+$('tab-games').addEventListener('click', openGames);
+
+let listed = [];
+let asked = 0;
+function openGames() {
+  if ($('account-menu').matches(':popover-open')) $('account-menu').hidePopover();
+  if (document.body.dataset.view === 'review') showSetup();
+  showTab('games');
+  $('games-title').focus({ preventScroll: true });
+  loadGames(false);
+}
+async function loadGames(more) {
+  const games = history();
+  if (!games) return;
+  const turn = ++asked; // Only the latest answer counts.
+  $('games-status').textContent = listed.length ? '' : 'Loading your games.';
+  try {
+    const page = await games.list(more ? listed.length : 0);
+    if (turn !== asked) return;
+    listed = more ? [...listed, ...page.rows.filter((row) => !listed.some((l) => l.id === row.id))] : page.rows;
+    showGames(page.more);
+  } catch (err) {
+    if (turn !== asked) return;
+    console.warn(err);
+    $('games-status').textContent = 'Your games could not be loaded. Check your connection and try again.';
+    $('games-more').replaceChildren(el('button', { type: 'button', class: 'link', onclick: () => loadGames(more) }, 'Try again'));
+  }
+}
+function showGames(more) {
+  $('games-status').textContent = listed.length ? '' : 'No games yet. Every game you analyze while signed in is kept here.';
+  $('games-list').replaceChildren(...listed.map(gameItem));
+  $('games-more').replaceChildren(
+    more ? el('button', { type: 'button', class: 'link', onclick: () => loadGames(true) }, 'Show more') : '',
+    listed.length ? twice('Delete all my games', 'Really delete all of them?', { class: 'link' }, async () => {
+      await history().removeAll();
+      await loadGames(false);
+    }) : '',
+  );
+}
+function dayText(date) {
+  const [, y, m, d] = /^(\d{4})\.(\d\d)\.(\d\d)$/.exec(date ?? '') ?? [];
+  return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
+}
+function gameItem(row) {
+  const { accuracy } = row;
+  const names = `${row.white ?? 'White'} vs ${row.black ?? 'Black'}`;
+  const percent = (n) => (typeof n === 'number' ? n.toFixed(1) : 'n/a');
+  return el('li', {},
+    el('button', { type: 'button', class: 'open', onclick: (event) => openGame(row.id, event.currentTarget) },
+      el('b', {}, names),
+      el('span', {}, [resultText({ result: row.result }), dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
+      el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', '))),
+    twice(icon('#i-bin'), 'Delete?', { class: 'delete', 'aria-label': `Delete ${names}`, title: 'Delete this game' }, async () => {
+      await history().remove(row.id);
+      listed = listed.filter((l) => l !== row);
+      await loadGames(false);
+    }));
+}
+/** A button that asks once more before it does something that can't be undone. */
+function twice(face, question, props, act) {
+  const button = el('button', { type: 'button', ...props }, face);
+  const label = props['aria-label'];
+  const reset = () => {
+    button.classList.remove('sure');
+    button.replaceChildren(face);
+    if (label) button.setAttribute('aria-label', label);
+  };
+  button.addEventListener('blur', reset);
+  button.addEventListener('click', async () => {
+    if (!button.classList.contains('sure')) {
+      button.classList.add('sure');
+      button.replaceChildren(question);
+      button.removeAttribute('aria-label');
+      button.focus(); // Safari doesn't by itself, and leaving the button is what takes the question back.
+      return;
+    }
+    button.disabled = true;
+    try {
+      await act();
+    } catch (err) {
+      console.warn(err);
+      $('games-status').textContent = 'That could not be deleted. Check your connection and try again.';
+    }
+    button.disabled = false;
+    reset();
+  });
+  return button;
+}
+
+async function openGame(id, button) {
+  button.disabled = true;
+  const turn = ++asked;
+  try {
+    const row = await history().open(id);
+    if (turn === asked) await showRow(row, true);
+  } catch (err) {
+    console.warn(err);
+    if (turn === asked) $('games-status').textContent = 'This game could not be opened. Check your connection and try again.';
+  }
+  button.disabled = false;
+}
+/** Show a saved review without the engine. A game that has none yet goes back into the form. */
+async function showRow(row, mine = false) {
+  const parsed = parseGame(row.pgn);
+  const ratings = { white: row.white_rating, black: row.black_rating, site: row.rating_site ?? siteOf(parsed.headers) };
+  fillForm(row.pgn, ratings);
+  const game = withRatings(parsed, ratings);
+  const evals = row.review && unpackEvals(row.review, game);
+  if (!evals) return showSetup();
+  const book = await openings();
+  const moves = judge(game, evals, book?.has);
+  lay(game, {
+    evals, moves, book, mine, pgn: row.pgn, depth: row.depth, opening: book?.nameFor(game) ?? null,
+    accuracy: gameAccuracy(moves, game.plies.map((p) => p.color)),
+  });
+  finish(row.depth === DEPTH.early ? 'stopped' : 'done');
+  document.title = matchTitle();
+  render();
 }
 
 // ---------- Drawing ----------
@@ -1392,4 +1667,13 @@ buildVoiceMenu();
 buildPiecesMenu();
 preview();
 
-askForThreads(() => state.run === null && !$('pgn').value.trim());
+showAccount();
+account.begin();
+window.addEventListener('pageshow', (event) => {
+  // Back from the sign-in page without having used it: everything is still here.
+  if (event.persisted) sessionStorage.removeItem(ASIDE);
+  else takeBack();
+  showAccount();
+});
+
+askForThreads(() => state.run === null && !account.busy && !$('pgn').value.trim());
