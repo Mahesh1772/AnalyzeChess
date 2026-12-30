@@ -125,8 +125,14 @@
           <label for="chesscom" class="field-label">Your Chess.com username</label>
           <div class="import-row">
             <input id="chesscom" type="text" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="import-status import-note">
-            <button type="submit" class="button" id="import-go">Get my last 20 games</button>
+            <select id="import-count" aria-label="How many games" aria-describedby="import-time">
+              <option value="20">Last 20 games</option>
+              <option value="50">Last 50 games</option>
+              <option value="100">Last 100 games</option>
+            </select>
+            <button type="submit" class="button" id="import-go">Get games</button>
           </div>
+          <p id="import-time" class="fine"></p>
           <label class="check"><input id="bullet" type="checkbox"> Include bullet games</label>
           <p id="import-status" class="fine" role="status"></p>
           <p id="import-note" class="fine">Only public games are read, and nothing is sent to Chess.com but the username. For games from anywhere else, paste them under New game.</p>

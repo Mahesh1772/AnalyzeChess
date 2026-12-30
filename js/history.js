@@ -8,6 +8,8 @@ export const DEPTH_NAME = ['Not reviewed yet', 'Finished early', 'Quick', 'Thoro
 export const PAGE = 30;
 /** The most games that are looked at together. */
 export const MOST = 200;
+/** Games sent in one request. */
+const AT_ONCE = 25;
 const VERSION = 1;
 const TIMEOUT = 20_000;
 
@@ -77,6 +79,14 @@ export function historyOf(client) {
       const [{ id }] = await send(games()
         .upsert({ ...row, saved_at: new Date().toISOString() }, { onConflict: 'user_id,fingerprint' }).select('id'));
       if (review) await send(games().update({ depth, review }).eq('id', id).lte('depth', depth));
+    },
+    /** Keep many games that have no review yet. The first one ends up on top of the list. */
+    async saveMany(rows, now = Date.now()) {
+      // Oldest first, so that whatever makes it before a failure is a stretch without gaps.
+      const dated = rows.map((row, i) => ({ ...row, saved_at: new Date(now - i).toISOString() })).reverse();
+      for (let i = 0; i < dated.length; i += AT_ONCE) {
+        await send(games().upsert(dated.slice(i, i + AT_ONCE), { onConflict: 'user_id,fingerprint' }));
+      }
     },
     /** One page, newest first, without the bulky parts. */
     async list(from = 0) {

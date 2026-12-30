@@ -272,6 +272,7 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
   flex: 1 1 12rem; min-width: 0; padding: 0.55rem 0.8rem; background: var(--raised); color: inherit; font: inherit;
   border: 1px solid color-mix(in oklab, var(--soft) 75%, var(--raised)); border-radius: 5px;
 }
+.import-row select { flex: 0 1 auto; width: auto; padding: 0.55rem 0.8rem; }
 .check { display: flex; align-items: center; gap: 0.5rem; width: fit-content; margin-top: 0.6rem; color: var(--soft); cursor: pointer; }
 .check input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
 .import .fine { margin-top: 0.5rem; }

@@ -36,12 +36,12 @@ running the engine. Pasting the same game again updates it, and a quick review n
 
 ### Getting games in
 
-- **From Chess.com**: type a username in My games to get the last 20 games. This uses Chess.com's
+- **From Chess.com**: type a username in My games to get the last 20, 50 or 100 games. This uses Chess.com's
   [public API](https://support.chess.com/en/articles/9650547), which needs no key and is asked for one thing at a time.
   Browsers that say they are automated ("HeadlessChrome") are refused.
 - **Only the latest one**: New game has a button that looks up your last game, says when it ended, and asks if it is the
   right one before reviewing it. New games are usually listed within a minute. Chess.com only promises 12 hours.
-- **From anywhere else**: paste a PGN with several games, or open a file, and press Review all. It takes up to 40 at a time.
+- **From anywhere else**: paste a PGN with several games, or open a file, and press Review all. It takes up to 100 at a time.
 
 They are reviewed one after the other at the Quick setting, about half a minute each on a laptop. Each review is saved
 as it is done, so the rest can wait for another day.
@@ -55,7 +55,7 @@ because in a real game nobody says when there is something to find. Any good mov
 
 - `js/lessons.js` files each mistake under a habit: loose pieces, walking into tactics, missed material, mates allowed
   or missed, the opening, the endgame. What fits none of them is counted, but not taught.
-- A habit has to show up in 4 different games. Only the latest 60 games count.
+- A habit has to show up in 4 different games, and in at least one game out of ten. Only the latest 100 games count.
 - There is no comparison with other players yet, so it says what costs you the most, not what is unusual for your rating.
 - Lesson progress and the names you go by are kept in the browser, so they don't follow you to another device.
 
