@@ -27,13 +27,18 @@ const wood = (at, gain, pitch = 1) => ({
   rings: [[215 * pitch, 1, 0.02], [472 * pitch, 0.75, 0.013], [935 * pitch, 0.5, 0.008], [1710 * pitch, 0.28, 0.004]],
   tap: [2100 * pitch, 1.1, 0.0016],
 });
-// Piece against piece: higher, harder and drier than piece against board.
-const clack = (at, gain, pitch = 1) => ({
-  at,
-  gain,
-  rings: [[395 * pitch, 0.7, 0.014], [860 * pitch, 0.85, 0.01], [1640 * pitch, 0.7, 0.007], [2790 * pitch, 0.4, 0.004]],
-  tap: [3600 * pitch, 2.2, 0.0022],
-});
+// A capture goes "ka-chak": a solid tick, then a short bright splash of noise so
+// close behind it that the two are heard as one.
+const KACHAK = [
+  {
+    at: 0,
+    gain: 1,
+    rings: [[185, 1, 0.022], [410, 0.9, 0.015], [880, 0.7, 0.009], [1900, 0.45, 0.005]],
+    tap: [3200, 2.4, 0.0022],
+  },
+  { at: 0.016, gain: 1, rings: [], tap: [2600, 2.6, 0.009], rise: 0.002 },
+  { at: 0.016, gain: 1, rings: [], tap: [5200, 3, 0.011], rise: 0.002 },
+];
 // A soft mallet note: a pure pitch with a short bright start.
 const note = (at, gain, pitch, fall) => ({
   at,
@@ -46,7 +51,7 @@ const note = (at, gain, pitch, fall) => ({
 // and long sounds as louder than a low, short knock.
 const SOUNDS = {
   move: { seconds: 0.13, peak: 0.78, parts: [wood(0, 1)] },
-  capture: { seconds: 0.14, peak: 0.66, parts: [clack(0, 0.75, 1.12), clack(0.03, 1)] },
+  capture: { seconds: 0.15, peak: 0.7, parts: KACHAK },
   castle: { seconds: 0.23, peak: 0.78, parts: [wood(0, 0.85, 1.08), wood(0.1, 1)] },
   check: { seconds: 0.36, peak: 0.7, parts: [wood(0, 1), note(0.025, 0.5, 1318.5, 0.06)] },
   promote: {

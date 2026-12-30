@@ -747,10 +747,11 @@ function moved(orig, dest) {
 // ---------- Sound and voice ----------
 
 let heard = null; // the moves on the board when it last made a sound
+/** Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it sounds like. */
 function hear({ moves, last }) {
   const now = moves.join(' ');
   if (heard !== null && heard !== now && moves.length) {
-    sounds.play(heard.startsWith(now) ? 'move' : soundFor(last));
+    sounds.play(heard.slice(0, heard.lastIndexOf(' ')) === now ? 'move' : soundFor(last));
   }
   heard = now;
 }
