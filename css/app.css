@@ -408,19 +408,31 @@ details p { margin-top: 0.5rem; }
 @media (min-width: 60rem) {
   .app {
     --side: clamp(25rem, 42vw, 43rem);
-    /* Room for the top bar, both players, the buttons and the caption. */
-    --board: min(calc(100dvh - 14rem), calc(100vw - var(--side) - 6.5rem));
+    /* Room for the top bar, both players, the buttons and the caption. The rest of the height is the board's. */
+    --around: 11.9rem;
+    --board: min(calc(100dvh - var(--around)), calc(100vw - var(--side) - 5.5rem));
     display: grid; grid-template-columns: minmax(0, 1fr) var(--side); min-height: 100dvh;
   }
-  .table { position: sticky; top: 0; height: 100dvh; padding: 0 1.75rem; display: flex; flex-direction: column; }
-  .top { flex: none; height: 3.75rem; }
+  .table { position: sticky; top: 0; height: 100dvh; padding: 0 1.25rem; display: flex; flex-direction: column; }
+  .top { flex: none; height: 3rem; }
+  .top .button { height: 2.1rem; padding-block: 0; }
   .board-column { flex: 1; width: calc(var(--board) + 2.15rem); max-width: none; }
   .controls { padding-left: 2.15rem; }
+  .controls button { height: 2.5rem; }
+  .player { height: 1.9rem; }
   .caption { padding-left: 2.15rem; }
-  .player { height: 2.4rem; }
+  [data-view="setup"] .caption { line-height: 1.35; }
   .setup { align-self: center; max-width: 36rem; padding: 2rem 2rem; }
   h1 { font-size: 2.1rem; }
   .review { min-height: 100dvh; padding: 1.1rem 2rem 1.25rem; container: side / inline-size; }
+}
+
+/* With room in the top bar, the caption goes there and the board gets its line. */
+@media (min-width: 75rem) {
+  .app { --around: 10rem; }
+  [data-view="review"] .caption {
+    position: absolute; top: 0; left: 11.5rem; right: 13.5rem; height: 3rem; padding: 0; line-height: 3rem; text-align: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
