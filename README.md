@@ -2,7 +2,10 @@
 
 Paste a chess game (PGN) and get a full review: every inaccuracy, mistake and blunder, the better move, and the reason.
 Stockfish 19 runs in the browser. Guests need no account, and their games are not uploaded.
-Signing in with Google or GitHub is optional, and keeps your games and reviews in "My games".
+Signing in with Google or GitHub is optional. It keeps your games and reviews in "My games", and from 20 games on, it
+teaches you from the mistakes you repeat.
+
+AnalyzeChess is an independent project. It is not affiliated with or endorsed by Chess.com or Lichess.
 
 ## Run it
 
@@ -30,6 +33,29 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 
 Signing in saves every game you analyze, and its review when it is done. A saved review opens again on any device without
 running the engine. Pasting the same game again updates it, and a quick review never replaces a deeper one.
+
+### Many games at once
+
+- **From Chess.com**: type a username in My games to get the last 20 games. This uses Chess.com's
+  [public API](https://support.chess.com/en/articles/9650547), which needs no key and is asked for one thing at a time.
+  New games can take up to 12 hours to show up there. Browsers that say they are automated ("HeadlessChrome") are refused.
+- **From anywhere else**: paste a PGN with several games, or open a file, and press Review all. It takes up to 40 at a time.
+
+They are reviewed one after the other at the Quick setting, about half a minute each on a laptop. Each review is saved
+as it is done, so the rest can wait for another day.
+
+### Learning from your games
+
+From 20 reviewed games on, My games shows the habit that costs you the most, and opens a lesson on it: up to three of
+your mistakes explained, then up to six positions from your other games to solve. Some of those are calm on purpose,
+because in a real game nobody says when there is something to find. Any good move counts. What you miss comes back after
+1, 3, 7 and 21 days.
+
+- `js/lessons.js` files each mistake under a habit: loose pieces, walking into tactics, missed material, mates allowed
+  or missed, the opening, the endgame. What fits none of them is counted, but not taught.
+- A habit has to show up in 4 different games. Only the latest 60 games count.
+- There is no comparison with other players yet, so it says what costs you the most, not what is unusual for your rating.
+- Lesson progress and the names you go by are kept in the browser, so they don't follow you to another device.
 
 There is still no server of our own: the page talks to [Supabase](https://supabase.com), which handles the sign-in and
 the database. `js/account.js` signs people in and `js/history.js` keeps the games. Guests never load either's library.
@@ -128,7 +154,8 @@ This needs Node.js, but has nothing to install. `test/review.test.js` runs the r
 ## Not included yet
 
 - The "Tricky" label
-- Importing games by username
+- Importing games from Lichess by username
+- Playing a position out against the engine
 - Chess960 and other variants
 
 ## Credits and license
