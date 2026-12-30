@@ -1,4 +1,4 @@
-// "Get my latest game": looks up the last game on Chess.com, asks whether it is
+// "Latest game": looks up the last game on Chess.com, asks whether it is
 // the right one, and hands it over for a review.
 import { gamesOf, ImportError, outcomeFor, paceOf, usernameIn, whenText } from './chesscom.js';
 import { el } from './dom.js';
@@ -37,8 +37,8 @@ export function latestGame({ who, onOffer, onTake }) {
     const error = problem ? el('p', { class: 'error', role: 'alert' }, problem) : null;
     if (name) {
       return put(
-        actions(button('Get my latest Chess.com game', () => look(name), 'button strong')),
-        el('p', { class: 'fine' }, `Looks up ${name}. `, button('Change', ask, 'link')),
+        actions(button('Latest game', () => look(name), 'button strong')),
+        el('p', { class: 'fine' }, `Looks up ${name} on Chess.com. `, button('Change', ask, 'link')),
         error,
       );
     }
@@ -62,7 +62,7 @@ export function latestGame({ who, onOffer, onTake }) {
         },
       },
       el('label', { for: 'latest-name', class: 'field-label' }, 'Your Chess.com username'),
-      el('div', { class: 'import-row' }, input, el('button', { type: 'submit', class: 'button strong' }, 'Get my latest game'))),
+      el('div', { class: 'import-row' }, input, el('button', { type: 'submit', class: 'button strong' }, 'Latest game'))),
     );
   }
 
