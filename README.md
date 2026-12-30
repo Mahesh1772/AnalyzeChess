@@ -1,7 +1,8 @@
 # AnalyzeChess
 
 Paste a chess game (PGN) and get a full review: every inaccuracy, mistake and blunder, the better move, and the reason.
-Stockfish 19 runs in the browser, so there is no server, no account, and games are not uploaded.
+Stockfish 19 runs in the browser. Guests need no account, and their games are not uploaded.
+Signing in with Google or GitHub is optional, and keeps your games and reviews in "My games".
 
 ## Run it
 
@@ -24,6 +25,27 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 - **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
 - **Voice** reads each explanation aloud. It is off until you choose one from the speech button: the device's own
   voice, or a more natural one that is downloaded once (21 MB). Both run on your device.
+
+## Accounts and My games
+
+Signing in saves every game you analyze, and its review when it is done. A saved review opens again on any device without
+running the engine. Pasting the same game again updates it, and a quick review never replaces a deeper one.
+
+There is still no server of our own: the page talks to [Supabase](https://supabase.com), which handles the sign-in and
+the database. `js/account.js` signs people in and `js/history.js` keeps the games. Guests never load either's library.
+
+To use your own Supabase project:
+
+1. Run `supabase/schema.sql` in the SQL editor. It makes the table and the rules that keep everyone to their own games.
+2. Under Authentication, URL Configuration, set the Site URL to where the site is hosted, and add
+   `http://localhost:8000/` to the redirect URLs.
+3. Under Authentication, Sign In / Providers, switch on Google, GitHub or both. Each needs a client ID and secret from
+   an OAuth app of yours, whose callback URL is `https://<project>.supabase.co/auth/v1/callback`.
+4. Put the project's URL, its publishable key and the providers you switched on in `js/config.js`. Leave the URL empty
+   for a site without sign-in.
+
+On Supabase's free plan, a project pauses after about a week with little use. Reviews keep working, but signing in and
+My games don't until it is resumed from the dashboard.
 
 ## How a review works
 
@@ -121,4 +143,5 @@ GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
 - [Kitten TTS 2 Nano](https://github.com/KittenML/KittenTTS), the natural voice, Apache-2.0
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, which runs it, MIT
 - [phonemizer.js](https://github.com/xenova/phonemizer.js), with eSpeak NG inside, Apache-2.0 and GPL-3.0
+- [supabase-js](https://github.com/supabase/supabase-js) 2.121.0, for signing in and saved games, MIT
 - [Lichess openings list](https://github.com/lichess-org/chess-openings), CC0
