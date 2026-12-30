@@ -19,6 +19,10 @@ test('files a mistake under what went wrong', () => {
   assert.deepEqual(themeOf('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 40', 'Kd2', {
     line: 'Ra2+ Kd3', best: 'Nc7+ Kd7 Nxa8', before: { cp: 300 }, after: { cp: -300 },
   }), ['missed', 'fork']);
+  // Only a pawn goes, so it is not about loose pieces.
+  assert.notEqual(themeOf('4k3/8/8/8/8/1b6/2P5/3NK3 w - - 0 30', 'Nb2', {
+    line: 'Bxc2', best: 'cxb3', before: { cp: 500 }, after: { cp: 100 },
+  })[0], 'loose');
   // The king walks into a fork.
   assert.deepEqual(themeOf('4k3/8/8/8/3n4/8/5K2/R7 w - - 0 40', 'Ke1', {
     line: 'Nc2+ Kd2 Nxa1', best: 'Ke3', before: { cp: 100 }, after: { cp: -400 },

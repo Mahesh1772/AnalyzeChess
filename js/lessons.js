@@ -78,7 +78,8 @@ function themeOf({ game, evals, index }) {
   if (has && has !== me && had !== has && near(after.score)) return { theme: 'mated' };
 
   const fault = faultIn({ game, evals, index });
-  if (fault?.kind === 'loose') return { theme: 'loose' };
+  // A pawn is a pity, but not what this habit is about.
+  if (fault?.kind === 'loose' && fault.cost >= 2) return { theme: 'loose' };
   if (fault?.kind === 'allowed') return { theme: 'walked', tactic: fault.tactic };
   if (fault?.kind === 'free') return { theme: 'missed', tactic: 'free' };
   if (fault?.kind === 'missed') return { theme: 'missed', tactic: fault.tactic };
