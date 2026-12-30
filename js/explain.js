@@ -118,8 +118,9 @@ export function describeChange(before, after) {
 const sanOf = (fen, uci) => (uci ? playLine(fen, [uci])[0]?.san : null);
 
 /**
- * @returns {{ idea: string|null, reasons: string[], better: object[]|null, reply: object[] }}
+ * @returns {{ idea: string|null, reasons: string[], aloud: string[], better: object[]|null, reply: object[] }}
  *   `idea` is one sentence on what the move does, to be read just before the reasons.
+ *   `aloud` is the reasons worth hearing: the ones that add something to the label.
  *   `better` is the engine's line instead of the move, `reply` what follows the move.
  */
 export function explain({ game, evals, moves, index }) {
@@ -136,7 +137,13 @@ export function explain({ game, evals, moves, index }) {
   const better = before.best && before.best !== ply.uci ? bestLine : null;
   const idea = ideaOf({ game, evals, moves, index });
   const reasons = [];
-  const say = (text) => reasons.push(text);
+  const aloud = [];
+  const say = (text) => {
+    reasons.push(text);
+    aloud.push(text);
+  };
+  /** For the screen only. Heard after "is the best move", move after move, it says nothing new. */
+  const show = (text) => reasons.push(text);
   const previous = index > 0 ? moves[index - 1] : null;
   const foeSlipped = previous && ['mistake', 'blunder', 'miss'].includes(previous.label);
   const second = before.lines.find((l) => l.pv[0] !== before.best);
@@ -162,11 +169,11 @@ export function explain({ game, evals, moves, index }) {
     if (gap >= 10) {
       sayRunnerUp();
     } else {
-      say("The engine's first choice.");
+      show("The engine's first choice.");
     }
     if (foeSlipped) say(`It takes advantage of ${SIDE[foe]}'s ${previous.label}.`);
   } else if (move.label === 'excellent') {
-    say(`Practically as good as the engine's first choice, ${bestSan}.`);
+    show(`Practically as good as the engine's first choice, ${bestSan}.`);
   } else if (move.label === 'good') {
     say(`A reasonable move. ${bestSan} was a little stronger.`);
   }
@@ -181,7 +188,7 @@ export function explain({ game, evals, moves, index }) {
     if (foeSlipped) say(`${SIDE[foe]}'s previous move was a ${previous.label}, so this was the chance to punish it.`);
     say(describeChange(before.score, after.score));
   }
-  return { idea, reasons, better, reply };
+  return { idea, reasons, aloud, better, reply };
 
   function sayRunnerUp() {
     const san = sanOf(ply.fenBefore, second.pv[0]);

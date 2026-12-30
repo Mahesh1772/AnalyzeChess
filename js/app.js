@@ -798,8 +798,8 @@ function say(text) {
   }, 350);
 }
 const spokenText = ({ game, moves, evals }, i) => {
-  const { idea, reasons } = explain({ game, moves, evals, index: i });
-  return [`${game.plies[i].san} ${phrase(moves[i].label)}.`, idea, ...reasons].filter(Boolean).join(' ');
+  const { idea, aloud } = explain({ game, moves, evals, index: i });
+  return [`${game.plies[i].san} ${phrase(moves[i].label)}.`, idea, ...aloud].filter(Boolean).join(' ');
 };
 /** Read out the move on the board, once, when there is something final enough to say. */
 function narrate(here, shown) {

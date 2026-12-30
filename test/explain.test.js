@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../vendor/chess.js/chess.js';
-import { describeChange, materialSwing, playLine } from '../js/explain.js';
+import { describeChange, explain, materialSwing, playLine } from '../js/explain.js';
+import { parseGame } from '../js/pgn.js';
+import { judge } from '../js/review.js';
 
 const after = (moves) => {
   const chess = new Chess();
@@ -45,4 +47,21 @@ test('describes how the evaluation moved', () => {
     describeChange({ cp: 1150 }, { mate: 2 }),
     'The position goes from winning for White (+11.5) to a forced mate for White (M2).',
   );
+});
+
+test('says that a move was the engine\'s choice on screen, not aloud', () => {
+  const game = parseGame('1. e4 e5 2. Nf3 Nc6 *');
+  const evals = (best) => game.plies.map((p, i) => ({
+    score: { cp: 30 }, best: best ?? p.uci, depth: 20, pass: 3,
+    lines: [{ score: { cp: 30 }, depth: 20, pv: [best ?? p.uci] }, { score: { cp: 20 }, depth: 20, pv: [i % 2 ? 'a7a6' : 'a2a3'] }],
+  })).concat({ score: { cp: 30 }, best: 'f1b5', depth: 20, pass: 3, lines: [{ score: { cp: 30 }, depth: 20, pv: ['f1b5'] }] });
+  const about = (index, found) => {
+    const moves = judge(game, found);
+    return { label: moves[index].label, ...explain({ game, evals: found, moves, index }) };
+  };
+  const best = about(2, evals());
+  assert.deepEqual([best.label, best.reasons, best.aloud], ['best', ["The engine's first choice."], []]);
+  const excellent = about(2, evals('b1c3'));
+  assert.equal(excellent.label, 'excellent');
+  assert.deepEqual([excellent.reasons, excellent.aloud], [["Practically as good as the engine's first choice, Nc3."], []]);
 });
