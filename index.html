@@ -19,7 +19,10 @@
     <section class="table" aria-label="Board">
       <header class="top">
         <span class="name"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg>AnalyzeChess</span>
-        <button type="button" class="button on-table" id="new-game" hidden>New game</button>
+        <div class="tools">
+          <button type="button" class="button on-table icon" id="sound" aria-label="Move sounds"><svg><use href="#i-sound"/></svg></button>
+          <button type="button" class="button on-table" id="new-game" hidden>New game</button>
+        </div>
       </header>
       <div class="board-column">
         <div class="player" id="player-top"></div>
@@ -119,6 +122,8 @@
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.500v13l10.5-6.500z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
     <symbol id="i-flip" viewBox="0 0 24 24"><path d="M8 19V5M4 9l4-4 4 4M16 5v14M12 15l4 4 4-4"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.300a8 8 0 0 1 0 11.400"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
     <symbol id="i-mark" viewBox="0 0 24 24"><path fill="#a4748f" d="M0 4a4 4 0 0 1 4-4h8v12H0zM12 12h12v8a4 4 0 0 1-4 4h-8z"/><path fill="#eee3e9" d="M12 0h8a4 4 0 0 1 4 4v8H12zM0 12h12v12H4a4 4 0 0 1-4-4z"/><path fill="none" stroke="#4b2a42" stroke-width="2.2" stroke-linecap="round" d="M18 2.700v3.800M18 9.300v.01"/></symbol>
   </svg>
   <noscript><p class="setup">This page needs JavaScript to run the chess engine.</p></noscript>

@@ -9,6 +9,7 @@ import { askForThreads } from './threads.js';
 import { phrase, tile, tileMarkup, title } from './labels.js';
 import { estimator, reviewClock, timeLeft } from './eta.js';
 import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
+import { soundFor, sounds } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -269,6 +270,7 @@ async function start(game, presetName) {
   });
   lookout?.close();
   lookout = openLookout();
+  heard = null;
   setView('review');
   $('stop').textContent = 'Stop';
   $('stop').classList.remove('spent');
@@ -738,6 +740,29 @@ function moved(orig, dest) {
   else tryMove(orig + dest);
 }
 
+// ---------- Sound ----------
+
+let heard = null; // the moves on the board when it last made a sound
+function hear({ moves, last }) {
+  const now = moves.join(' ');
+  if (heard !== null && heard !== now && moves.length) {
+    sounds.play(heard.startsWith(now) ? 'move' : soundFor(last));
+  }
+  heard = now;
+}
+
+function showSound() {
+  $('sound').setAttribute('aria-pressed', String(sounds.on));
+  $('sound').title = sounds.on ? 'Move sounds are on' : 'Move sounds are off';
+  $('sound').querySelector('use').setAttribute('href', sounds.on ? '#i-sound' : '#i-mute');
+}
+$('sound').addEventListener('click', () => {
+  sounds.set(!sounds.on);
+  sounds.play('move');
+  showSound();
+});
+showSound();
+
 // ---------- Drawing ----------
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -1189,6 +1214,7 @@ function render() {
   const here = place();
   const shown = scene();
   lookAt(here, shown);
+  hear(here);
   renderBoard(here, shown);
   renderEval(...standing(here, shown));
   renderPlayers(state.game, state.flipped, here.fen);

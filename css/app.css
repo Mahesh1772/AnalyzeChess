@@ -107,6 +107,9 @@ button:disabled { cursor: default; }
 .name { display: flex; align-items: center; gap: 0.55rem; font-weight: 700; font-stretch: 112%; letter-spacing: -0.005em; }
 .name svg { width: 1.4rem; height: 1.4rem; }
 
+.tools { display: flex; gap: 0.4rem; }
+.button.icon { display: grid; place-items: center; width: 2.4rem; padding: 0; }
+.button svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 .board-column { width: 100%; max-width: 38rem; margin: 0 auto; }
 .board-row { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.4rem;
