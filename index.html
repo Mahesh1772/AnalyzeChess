@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-pieces="merida">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,20 +11,27 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="vendor/chessground/chessground.base.css">
-  <link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css">
+  <link rel="stylesheet" href="css/pieces.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body data-view="setup">
   <main class="app">
     <section class="table" aria-label="Board">
       <header class="top">
-        <span class="name"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg>AnalyzeChess</span>
+        <span class="name"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mark"/></svg><span>AnalyzeChess</span></span>
         <div class="tools">
+          <button type="button" class="button on-table icon" id="pieces" aria-label="Piece set" title="Piece set" popovertarget="pieces-menu"><svg><use href="#i-piece"/></svg></button>
           <button type="button" class="button on-table icon" id="sound" aria-label="Move sounds"><svg><use href="#i-sound"/></svg></button>
           <button type="button" class="button on-table icon" id="voice" aria-label="Read moves aloud" popovertarget="voice-menu"><svg><use href="#i-voice"/></svg></button>
           <button type="button" class="button on-table" id="new-game" hidden>New game</button>
         </div>
       </header>
+      <div id="pieces-menu" class="menu" popover>
+        <fieldset>
+          <legend>Pieces</legend>
+          <div id="pieces-choices"></div>
+        </fieldset>
+      </div>
       <div id="voice-menu" class="menu" popover>
         <fieldset>
           <legend>Read moves aloud</legend>
@@ -130,6 +137,7 @@
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.500v13l10.5-6.500z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
     <symbol id="i-flip" viewBox="0 0 24 24"><path d="M8 19V5M4 9l4-4 4 4M16 5v14M12 15l4 4 4-4"/></symbol>
+    <symbol id="i-piece" viewBox="0 0 24 24"><path d="M6.500 20h11M8 17h8c-.4-2.200-1.900-3.600-2.200-6h-3.600C9.900 13.400 8.400 14.800 8 17zM9 11h6"/><circle cx="12" cy="7.300" r="3.200"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.300a8 8 0 0 1 0 11.400"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
     <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 5h16v11h-8.500L7 20v-4H4zM8.500 9.200v2.600M12 8v5M15.500 9.200v2.600"/></symbol>

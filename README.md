@@ -20,6 +20,7 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 - **Try your own moves**: move any piece, at any point in the game or in an engine line. The bar, the label and the
   explanation follow your move, next to what happened in the game. Escape goes back.
 - **The bar beside the board** shows who is better. The orange mark is where it stood one move earlier.
+- **Pieces**: Merida, Celtic or Fantasy, from the pawn button.
 - **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
 - **Voice** reads each explanation aloud. It is off until you choose one from the speech button: the device's own
   voice, or a more natural one that is downloaded once (21 MB). Both run on your device.
@@ -113,7 +114,9 @@ This needs Node.js, but has nothing to install. `test/review.test.js` runs the r
 GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
 
 - [Stockfish](https://stockfishchess.org), through [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2, GPL-3.0
-- [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board and pieces, GPL-3.0
+- [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board, GPL-3.0
+- Pieces: Merida by Armando Hernandez Marroquin, GPL-2.0 or later, and Celtic and Fantasy by
+  [Maurizio Monge](https://github.com/maurimo/chess-art), MIT
 - [chess.js](https://github.com/jhlywa/chess.js) 1.4.0, BSD-2-Clause
 - [Kitten TTS 2 Nano](https://github.com/KittenML/KittenTTS), the natural voice, Apache-2.0
 - [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, which runs it, MIT

@@ -615,7 +615,7 @@ $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
-  if ($('voice-menu').matches(':popover-open')) return; // The menu needs the arrow keys and Escape itself.
+  if (document.querySelector('.menu:popover-open')) return; // A menu needs the arrow keys and Escape itself.
   if (promoting) return event.key === 'Escape' && cancelPromotion();
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
@@ -834,15 +834,47 @@ voice.onState((news) => {
   voiceNews = news;
   showVoice();
 });
-$('voice-menu').addEventListener('beforetoggle', (event) => {
-  if (event.newState !== 'open') return;
-  const box = $('voice').getBoundingClientRect();
-  const room = document.documentElement.clientWidth;
-  const width = Math.min(352, room - 16);
-  Object.assign($('voice-menu').style, {
-    width: `${width}px`, top: `${box.bottom + 6}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+
+// ---------- Menus ----------
+
+/** Open a menu under its button, inside the window. */
+function placeMenu(name) {
+  $(`${name}-menu`).addEventListener('beforetoggle', (event) => {
+    if (event.newState !== 'open') return;
+    const box = $(name).getBoundingClientRect();
+    const room = document.documentElement.clientWidth;
+    const width = Math.min(352, room - 16);
+    Object.assign($(`${name}-menu`).style, {
+      width: `${width}px`, top: `${box.bottom + 6}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+    });
   });
-});
+}
+placeMenu('voice');
+placeMenu('pieces');
+
+// The pictures are in css/pieces.css. The first set is the default, also in index.html.
+const PIECE_SETS = [['merida', 'Merida'], ['celtic', 'Celtic'], ['fantasy', 'Fantasy']];
+const PIECES_KEY = 'pieces';
+function buildPiecesMenu() {
+  try {
+    const saved = localStorage.getItem(PIECES_KEY);
+    if (PIECE_SETS.some(([id]) => id === saved)) document.documentElement.dataset.pieces = saved;
+  } catch { /* Keep the default. */ }
+  $('pieces-choices').replaceChildren(...PIECE_SETS.map(([id, name]) => el('label', {},
+    el('input', {
+      type: 'radio', name: 'pieces', value: id, checked: document.documentElement.dataset.pieces === id,
+      onchange: () => choosePieces(id),
+    }),
+    el('b', {}, name),
+    el('span', { class: 'set', 'data-pieces': id },
+      ...['white', 'black'].flatMap((color) => ['king', 'queen', 'knight'].map((role) => pieceIcon(role, color)))))));
+}
+function choosePieces(id) {
+  document.documentElement.dataset.pieces = id;
+  try {
+    localStorage.setItem(PIECES_KEY, id);
+  } catch { /* Storage is blocked. The choice still lasts until the page closes. */ }
+}
 
 // ---------- Drawing ----------
 
@@ -1356,6 +1388,7 @@ function render() {
 
 buildBoard();
 buildVoiceMenu();
+buildPiecesMenu();
 preview();
 
 askForThreads(() => state.run === null && !$('pgn').value.trim());

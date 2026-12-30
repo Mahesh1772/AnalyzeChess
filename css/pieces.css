@@ -1,0 +1,56 @@
+/* The piece sets. Only the pictures of the set in use are downloaded. */
+[data-pieces="merida"] {
+  --white-king: url(../vendor/pieces/merida/wK.svg);
+  --white-queen: url(../vendor/pieces/merida/wQ.svg);
+  --white-rook: url(../vendor/pieces/merida/wR.svg);
+  --white-bishop: url(../vendor/pieces/merida/wB.svg);
+  --white-knight: url(../vendor/pieces/merida/wN.svg);
+  --white-pawn: url(../vendor/pieces/merida/wP.svg);
+  --black-king: url(../vendor/pieces/merida/bK.svg);
+  --black-queen: url(../vendor/pieces/merida/bQ.svg);
+  --black-rook: url(../vendor/pieces/merida/bR.svg);
+  --black-bishop: url(../vendor/pieces/merida/bB.svg);
+  --black-knight: url(../vendor/pieces/merida/bN.svg);
+  --black-pawn: url(../vendor/pieces/merida/bP.svg);
+}
+[data-pieces="celtic"] {
+  --white-king: url(../vendor/pieces/celtic/wK.svg);
+  --white-queen: url(../vendor/pieces/celtic/wQ.svg);
+  --white-rook: url(../vendor/pieces/celtic/wR.svg);
+  --white-bishop: url(../vendor/pieces/celtic/wB.svg);
+  --white-knight: url(../vendor/pieces/celtic/wN.svg);
+  --white-pawn: url(../vendor/pieces/celtic/wP.svg);
+  --black-king: url(../vendor/pieces/celtic/bK.svg);
+  --black-queen: url(../vendor/pieces/celtic/bQ.svg);
+  --black-rook: url(../vendor/pieces/celtic/bR.svg);
+  --black-bishop: url(../vendor/pieces/celtic/bB.svg);
+  --black-knight: url(../vendor/pieces/celtic/bN.svg);
+  --black-pawn: url(../vendor/pieces/celtic/bP.svg);
+}
+[data-pieces="fantasy"] {
+  --white-king: url(../vendor/pieces/fantasy/wK.svg);
+  --white-queen: url(../vendor/pieces/fantasy/wQ.svg);
+  --white-rook: url(../vendor/pieces/fantasy/wR.svg);
+  --white-bishop: url(../vendor/pieces/fantasy/wB.svg);
+  --white-knight: url(../vendor/pieces/fantasy/wN.svg);
+  --white-pawn: url(../vendor/pieces/fantasy/wP.svg);
+  --black-king: url(../vendor/pieces/fantasy/bK.svg);
+  --black-queen: url(../vendor/pieces/fantasy/bQ.svg);
+  --black-rook: url(../vendor/pieces/fantasy/bR.svg);
+  --black-bishop: url(../vendor/pieces/fantasy/bB.svg);
+  --black-knight: url(../vendor/pieces/fantasy/bN.svg);
+  --black-pawn: url(../vendor/pieces/fantasy/bP.svg);
+}
+
+.cg-wrap piece.king.white { background-image: var(--white-king); }
+.cg-wrap piece.queen.white { background-image: var(--white-queen); }
+.cg-wrap piece.rook.white { background-image: var(--white-rook); }
+.cg-wrap piece.bishop.white { background-image: var(--white-bishop); }
+.cg-wrap piece.knight.white { background-image: var(--white-knight); }
+.cg-wrap piece.pawn.white { background-image: var(--white-pawn); }
+.cg-wrap piece.king.black { background-image: var(--black-king); }
+.cg-wrap piece.queen.black { background-image: var(--black-queen); }
+.cg-wrap piece.rook.black { background-image: var(--black-rook); }
+.cg-wrap piece.bishop.black { background-image: var(--black-bishop); }
+.cg-wrap piece.knight.black { background-image: var(--black-knight); }
+.cg-wrap piece.pawn.black { background-image: var(--black-pawn); }
