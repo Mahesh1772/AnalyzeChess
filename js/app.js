@@ -11,6 +11,7 @@ import { estimator, reviewClock, timeLeft } from './eta.js';
 import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
 import { soundFor, sounds } from './sound.js';
 import { voice, VOICES } from './voice.js';
+import { fastForward } from './forward.js';
 import { SUPABASE } from './config.js';
 import { el } from './dom.js';
 import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
@@ -44,7 +45,7 @@ const state = {
   status: 'idle', // starting, download, draft, refine, deeper, done, stopped
   fresh: [], // positions checked again since the draft
   draftLabels: [],
-  auto: null, // what moves the board by itself: replay, tour, play or null
+  auto: null, // what moves the board by itself: replay, tour, play, forward or null
   pgn: '',
   depth: DEPTH.none, // how far this review was asked to go, see DEPTH
   mine: false, // opened from "My games"
@@ -294,6 +295,7 @@ const openings = () => loadOpenings(new URL('../data/openings.json', import.meta
 
 /** Clear the desk for a game. What is known about it already comes in `known`. */
 function lay(game, known) {
+  setAuto(null); // Whatever was moving belongs to the game before.
   Object.assign(state, {
     game, run: null, evals: new Array(game.plies.length + 1).fill(null), moves: [], accuracy: null,
     opening: null, at: 0, line: null, trial: null, book: null, fresh: [], draftLabels: [], mine: false, ...known,
@@ -529,15 +531,22 @@ document.addEventListener('visibilitychange', () => {
 // replay: plays the game while the first look is running
 // tour:   walks through the key moments while the engine looks deeper
 // play:   the Play button
+// forward: runs ahead to the next mistake
 
 let ticking = 0;
 let toured = -1;
+let forward = null; // { goal, stop, finish } while running ahead
 
 function setAuto(mode) {
   clearTimeout(ticking);
+  if (forward) {
+    forward.stop();
+    forward = null;
+    glide();
+  }
   state.auto = mode;
   if (mode === 'tour') toured = -1;
-  if (mode) ticking = setTimeout(tick, mode === 'tour' ? 1200 : 700);
+  if (mode && mode !== 'forward') ticking = setTimeout(tick, mode === 'tour' ? 1200 : 700);
   $('play').setAttribute('aria-label', mode ? 'Pause' : 'Play through the game');
   $('play').title = mode ? 'Pause (p)' : 'Play through the game (p)';
   $('play').querySelector('use').setAttribute('href', mode ? '#i-pause' : '#i-play');
@@ -588,6 +597,20 @@ function show(at) {
   state.at = at;
   render();
 }
+/** Run through the moves from `from` and stop at `goal`, whatever the labels say by then. */
+function forwardTo(goal, from) {
+  state.line = state.trial = null;
+  setAuto('forward');
+  forward = { goal, ...fastForward(from, goal, {
+    show,
+    done() {
+      painted = []; // Told afresh, also when the run came back to the mistake it started from.
+      byHand(() => {});
+    },
+  }) };
+  glide(forward.pace);
+  show(from);
+}
 
 // ---------- Moving around ----------
 
@@ -617,7 +640,9 @@ function step(by) {
   byHand(() => (state.line.at = Math.min(state.line.moves.length, next)));
 }
 function openLine(line, at) {
-  byHand(() => (state.line = { ...line, at }));
+  // During a run the panel still explains the move it started from, and so do its lines.
+  const from = forward ? painted[1] : state.at;
+  byHand(() => Object.assign(state, { at: from, line: { ...line, at } }));
   // The buttons were just redrawn, so put keyboard focus back.
   $('detail').querySelector('[aria-current]')?.focus({ preventScroll: true });
 }
@@ -627,10 +652,13 @@ function leaveLine() {
 /** One step out: from an engine line, or from the moves being tried, back to where it started. */
 const leave = () => (state.line ? leaveLine() : byHand(() => (state.trial = null)));
 function nextError() {
+  if (forward) return forward.finish(); // Asked twice: no more waiting.
   const n = state.game.plies.length;
   for (let k = 0; k < n; k++) {
     const i = (state.at + k) % n;
-    if (isError(state.moves[i]?.label)) return goTo(i + 1);
+    if (!isError(state.moves[i]?.label)) continue;
+    // With none left ahead, it starts over from the beginning of the game.
+    return calm.matches ? goTo(i + 1) : forwardTo(i + 1, i < state.at ? 0 : state.at);
   }
 }
 function flip() {
@@ -661,7 +689,7 @@ document.addEventListener('keydown', (event) => {
   if (promoting) return event.key === 'Escape' && cancelPromotion();
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
-    f: flip, m: nextError, p: togglePlay, Escape: () => (state.line || state.trial) && leave(),
+    f: flip, m: nextError, p: togglePlay, Escape: () => (state.line || state.trial || forward) && leave(),
   }[event.key];
   if (!action) return;
   event.preventDefault();
@@ -790,11 +818,15 @@ function moved(orig, dest) {
 
 // ---------- Sound and voice ----------
 
+const APART = 130; // Least milliseconds between two moves that sound while running ahead.
 let heard = null; // the moves on the board when it last made a sound
+let knocked = -Infinity; // when that was
 /** Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it sounds like. */
 function hear({ moves, last }) {
   const now = moves.join(' ');
-  if (heard !== null && heard !== now && moves.length) {
+  const passing = forward && state.at !== forward.goal && performance.now() - knocked < APART;
+  if (heard !== null && heard !== now && moves.length && !passing) {
+    knocked = performance.now();
     sounds.play(heard.slice(0, heard.lastIndexOf(' ')) === now ? 'move' : soundFor(last));
   }
   heard = now;
@@ -839,7 +871,7 @@ function narrate(here, shown) {
   if (state.line) return; // Looking at a line doesn't change what is explained.
   const i = shown.at - 1;
   const settled = !state.trial || shown.evals[i + 1]?.pass >= 2;
-  const key = i >= 0 && state.auto !== 'replay' ? here.moves.join(' ') : null;
+  const key = i >= 0 && state.auto !== 'replay' && !forward ? here.moves.join(' ') : null;
   if (key === said) return;
   if (key === null) return hush();
   if (!shown.moves[i] || !settled) {
@@ -1403,7 +1435,7 @@ function renderBoard({ fen, last }, { game, at, moves }) {
       lastMove: last ? [last.uci.slice(0, 2), last.uci.slice(2, 4)] : undefined,
     });
   }
-  const ply = state.line ? null : game.plies[at - 1];
+  const ply = state.line || forward ? null : game.plies[at - 1]; // Marks would only flash by while running ahead.
   const move = ply ? moves[at - 1] : null;
   const { line } = state;
   // Its first move is the better one. The rest only show where that leads.
@@ -1562,6 +1594,8 @@ function renderDetail(here, shown) {
   const { line, trial } = state;
   const { game, at, evals, moves } = shown;
   const box = $('detail');
+  // It would flicker while running ahead. Only what isn't about the game itself has to go.
+  if (forward && (painted[0] === 'move' || painted[0] === 'overview')) return;
   const overview = !line && !trial && (at === 0 || state.auto === 'replay');
   const i = at - 1;
   let shows;
@@ -1833,6 +1867,7 @@ function renderCaption() {
     : state.trial ? 'Trying your own moves'
     : state.auto === 'replay' ? 'Playing through your game. Take over any time.'
       : state.auto === 'tour' ? 'Showing the key moments. Take over any time.'
+      : forward ? 'On to the next mistake.'
         : state.opening ? `${state.opening.eco} ${state.opening.name}` : '';
   if ($('caption').textContent !== text) $('caption').textContent = text;
 }
