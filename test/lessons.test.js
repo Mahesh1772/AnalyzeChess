@@ -80,7 +80,19 @@ test('a habit needs several games, and the costliest comes first', () => {
   assert.deepEqual(patterns[0].common, { name: 'forks', times: 5 });
   assert.equal(patterns[1].common, null);
   // They all happened in the ten games before the latest ten.
-  assert.deepEqual(patterns[1].trend, { now: 0, before: 6 });
+  assert.deepEqual(patterns[1].trend, { span: 10, now: 0, before: 6 });
+});
+
+test('with more games, a habit has to show up more often', () => {
+  const rows = (n, hits) => Array.from({ length: n }, (_, k) => ({
+    ...row(1, 'Ann', 'Ben', k < hits ? [slip(10, 'loose')] : []), id: k, played_on: `2026.01.01 ${String(999 - k)}`,
+  }));
+  const habits = (n, hits) => report(rows(n, hits), ['Ann']).patterns.length;
+  assert.deepEqual([habits(20, 3), habits(20, 4), habits(40, 4)], [0, 1, 1]);
+  assert.deepEqual([habits(100, 9), habits(100, 10)], [0, 1]);
+  const all = report(rows(130, 30), ['Ann']);
+  assert.equal(all.games, 100, 'only the latest count');
+  assert.deepEqual(all.patterns[0].trend, { span: 25, now: 25, before: 5 });
 });
 
 test('games of others, and lessons from another version, are left out', () => {
