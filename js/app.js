@@ -24,6 +24,7 @@ const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const DOWNLOAD_MB = 95;
+const GLIDE = 220; // milliseconds
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** Labels that get a mark in the move list, the squares and the graph. */
 const stands = (label) => isError(label) || label === 'brilliant' || label === 'great';
@@ -1346,7 +1347,7 @@ function buildBoard() {
     premovable: { enabled: false },
     // Whoever reaches for a piece wants the board to hold still.
     events: { select: () => state.auto && byHand(() => {}) },
-    animation: { enabled: !calm.matches, duration: 220 },
+    animation: { enabled: !calm.matches, duration: GLIDE },
     drawable: {
       enabled: false, visible: true,
       brushes: { better: { key: 'better', color: '#1f7a45', opacity: 1, lineWidth: 11 } },
@@ -1354,6 +1355,8 @@ function buildBoard() {
   });
   calm.addEventListener('change', () => board.set({ animation: { enabled: !calm.matches } }));
 }
+/** How long a piece takes to its square. Moves that follow each other quickly leave it less time. */
+const glide = (pace = GLIDE) => board.set({ animation: { enabled: !calm.matches, duration: Math.min(GLIDE, pace) } });
 
 /**
  * An arrow for the better move. The board's own arrows are always straight, so
