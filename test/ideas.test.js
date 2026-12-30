@@ -4,35 +4,8 @@ import { Chess } from '../vendor/chess.js/chess.js';
 import { explain } from '../js/explain.js';
 import { ideaOf } from '../js/ideas.js';
 import { parseGame } from '../js/pgn.js';
+import { setup } from './helpers.js';
 
-/** A one-move game in the shape the page uses for moves tried on the board. */
-function setup(fen, san, { line = '', best = null, label = 'best', before = { cp: 0 }, after = { cp: 0 }, last = null } = {}) {
-  const chess = new Chess(fen);
-  const plies = [];
-  for (const move of [last, san].filter(Boolean)) {
-    const legalMoves = chess.moves().length;
-    const m = chess.move(move);
-    plies.push({
-      index: plies.length, san: m.san, uci: m.lan, from: m.from, to: m.to, captured: m.captured, promotion: m.promotion,
-      color: m.color, moveNumber: Number(m.before.split(' ')[5]), fenBefore: m.before, fenAfter: m.after, legalMoves,
-    });
-  }
-  const ply = plies.at(-1);
-  const lans = (start, sans) => {
-    const board = new Chess(start);
-    return sans.split(' ').filter(Boolean).map((s) => board.move(s).lan);
-  };
-  const reply = lans(ply.fenAfter, line);
-  const top = best ? lans(ply.fenBefore, best) : [ply.uci, ...reply];
-  const evals = [
-    { score: before, best: top[0], lines: [{ score: before, pv: top }] },
-    { score: after, best: reply[0] ?? null, lines: reply.length ? [{ score: after, pv: reply }] : [] },
-  ];
-  if (last) evals.unshift(null);
-  const moves = plies.map(() => null);
-  moves[moves.length - 1] = { label, loss: 0, curve: 0.00368, best: top[0], offered: null };
-  return { game: { plies }, evals, moves, index: plies.length - 1 };
-}
 const idea = (...args) => ideaOf(setup(...args));
 
 test('forks, once the line shows them working', () => {

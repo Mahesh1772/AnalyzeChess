@@ -15,6 +15,9 @@ import { SUPABASE } from './config.js';
 import { el } from './dom.js';
 import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
 import { DEPTH, DEPTH_NAME, historyOf, packReview, rowFor, unpackEvals } from './history.js';
+import { gameFrom, reviewQueue } from './queue.js';
+import { learning, PASTE } from './learn.js';
+import { lessons } from './lesson.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -63,8 +66,18 @@ function readInput() {
       }),
     );
   }
+  showAll();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(preview, 120);
+}
+/** Many games at once are only worth reviewing where the reviews can be kept. */
+function showAll() {
+  const some = Math.min(games.length, PASTE);
+  $('review-all').hidden = !account.user;
+  $('review-all').textContent = `Review ${some < games.length ? `the first ${some}` : `all ${some}`} games`;
+  $('all-note').textContent = !account.available ? ''
+    : account.user ? 'Or review them one after the other, at the Quick setting. They are kept in My games.'
+      : 'Sign in to review all of them in one go and learn from your own mistakes.';
 }
 const chosenText = () => (games.length > 1 ? games[Number($('which').value) || 0] : $('pgn').value);
 
@@ -226,6 +239,7 @@ function setView(view) {
   document.body.dataset.view = view;
   $('setup').hidden = view !== 'setup';
   $('review').hidden = view !== 'review';
+  $('lesson').hidden = view !== 'lesson';
   $('new-game').hidden = view !== 'review';
   window.scrollTo(0, 0);
 }
@@ -242,6 +256,7 @@ function showSetup() {
   stayAwake(false);
   setView('setup');
   showTab('new');
+  queue.resume();
   document.title = 'AnalyzeChess: free game review';
   preview();
 }
@@ -259,6 +274,7 @@ $('stop').addEventListener('click', () => {
 
 const draftReady = () => state.moves.length > 0 && state.moves.every(Boolean);
 const running = () => state.run !== null;
+const working = () => running() || queue.state.busy;
 
 const openings = () => loadOpenings(new URL('../data/openings.json', import.meta.url)).catch((err) => {
   console.warn(err); // Only names and "book" labels are lost.
@@ -282,6 +298,7 @@ function lay(game, known) {
 }
 
 async function start(game, presetName, pgn) {
+  queue.pause(); // This one has someone waiting for it.
   const preset = PRESETS[presetName];
   const run = new AbortController();
   lay(game, { run, pgn, depth: DEPTH[presetName], status: 'starting' });
@@ -438,6 +455,7 @@ function finish(status) {
   state.status = status;
   if (state.auto === 'replay' || state.auto === 'tour') setAuto(null);
   stayAwake(false);
+  queue.resume();
   if (status === 'done') state.fresh = state.evals.map(() => true);
   showOutcome();
   // Keep the space so nothing moves, but take the button out of reach.
@@ -482,7 +500,7 @@ let lock = null;
 async function stayAwake(on) {
   try {
     if (on && !document.hidden) lock = await navigator.wakeLock?.request('screen');
-    if (!on || !running()) {
+    if (!on || !working()) {
       await lock?.release();
       lock = null;
     }
@@ -491,7 +509,7 @@ async function stayAwake(on) {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && running()) stayAwake(true);
+  if (!document.hidden && working()) stayAwake(true);
 });
 
 // ---------- The board moving by itself ----------
@@ -625,6 +643,7 @@ $('last').addEventListener('click', () => goTo(Infinity));
 $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
+  if (inLesson()) return promoting && event.key === 'Escape' && cancelPromotion();
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
   if (document.querySelector('.menu:popover-open')) return; // A menu needs the arrow keys and Escape itself.
   if (promoting) return event.key === 'Escape' && cancelPromotion();
@@ -711,6 +730,7 @@ function lookAt(here, { game, at, evals }) {
 }
 
 function tryMove(uci) {
+  if (inLesson()) return lesson.play(uci);
   const ucis = [...place().moves, uci];
   const branch = branchOf(state.game, ucis);
   // The move that was played anyway just moves the game along.
@@ -732,6 +752,7 @@ function closePromotion() {
 function cancelPromotion() {
   closePromotion();
   drawn = ''; // The pawn has already moved on the board, so put it back.
+  if (inLesson()) return lesson.redraw();
   render();
 }
 function choosePromotion(orig, dest) {
@@ -751,7 +772,7 @@ function choosePromotion(orig, dest) {
   promoting.querySelector('button').focus();
 }
 function moved(orig, dest) {
-  if (isPromotion(place().fen, orig, dest)) choosePromotion(orig, dest);
+  if (isPromotion(inLesson() ? lesson.fen : place().fen, orig, dest)) choosePromotion(orig, dest);
   else tryMove(orig + dest);
 }
 
@@ -896,6 +917,65 @@ const account = accounts();
 const history = () => (account.user ? historyOf(account.client) : null);
 let known = null; // the id of the person whose games are listed
 
+let queueing = false;
+const queue = reviewQueue({
+  start: ({ signal }) => startEngines('compact', { signal }),
+  openings,
+  onChange() {
+    if (queueing !== queue.state.busy) stayAwake(queueing = queue.state.busy);
+    learn.draw();
+  },
+  onSaved(row, lessons) {
+    learn.reviewed(row, lessons);
+    if (!$('games').hidden) loadGames(false);
+  },
+});
+const learn = learning({ history, queue, openings, onGames: () => loadGames(false), onLesson: openLesson });
+
+/** What a lesson may do with the board and the names beside it. */
+const lesson = lessons({
+  openings,
+  engine: () => startEngines('compact', { copies: 1 }),
+  desk: {
+    lay: layBoard,
+    marks: (ply, move) => () => marksOf(ply, move),
+    movesRow: (...about) => movesRow(...about),
+    players: (game, flipped, fen) => renderPlayers(game, flipped, fen),
+    caption: (text) => ($('caption').textContent = text),
+    sound: (ply) => sounds.play(soundFor(ply)),
+    clear() {
+      layBoard({ fen: START, flipped: false });
+      renderPlayers(null, false);
+      $('caption').textContent = '';
+    },
+  },
+  onLeave() {
+    state.flipped = turned;
+    showSetup();
+    openGames();
+  },
+});
+const inLesson = () => document.body.dataset.view === 'lesson';
+let turned = false; // which way the board was before the lesson
+function openLesson(about) {
+  turned = state.flipped;
+  setView('lesson');
+  document.title = 'Lesson: AnalyzeChess';
+  lesson.open(about);
+}
+$('review-all').addEventListener('click', async () => {
+  $('review-all').disabled = true;
+  try {
+    const added = await learn.addAll(games);
+    if (added) openGames();
+    else showError('These games are already in My games, or could not be read.');
+  } catch (err) {
+    console.warn(err);
+    showError('These games could not be saved. Check your connection and try again.');
+  }
+  $('review-all').disabled = false;
+});
+
 function showAccount() {
   $('account').hidden = !account.available;
   if (!account.available) return;
@@ -903,6 +983,7 @@ function showAccount() {
   $('account').classList.toggle('on', Boolean(user));
   $('account').title = user ? `Signed in as ${accountName(user)}` : 'Sign in';
   $('tabs').hidden = !user;
+  showAll();
   $('kept-where').textContent = user ? 'The game and its review are saved in My games.' : 'Your game stays on your device.';
   $('account-error').textContent = error ?? '';
   $('account-error').hidden = !error;
@@ -915,8 +996,13 @@ function showAccount() {
     buttons(button('My games', openGames, running()), button('Sign out', signOut)), wait ?? '',
   ] : [
     el('h2', {}, 'Sign in to keep your games'),
-    el('p', { class: 'fine' }, 'Your games and reviews are saved, so you can open them again on any device. Without an account, they stay on this one.'),
-    buttons(...SUPABASE.providers.map((id) => button(`Continue with ${PROVIDERS[id]}`, () => signIn(id), running()))), wait ?? '',
+    el('p', { class: 'fine' }, 'Your games and reviews are saved, so you can open them again on any device and learn from the mistakes you repeat. Without an account, they stay on this one.'),
+    buttons(...SUPABASE.providers.map((id) => {
+      const choice = button(`Continue with ${PROVIDERS[id]}`, () => signIn(id), running());
+      choice.classList.add('provider');
+      choice.prepend(icon(`#i-${id}`));
+      return choice;
+    })), wait ?? '',
   ]));
 }
 $('account-menu').addEventListener('beforetoggle', (event) => event.newState === 'open' && showAccount());
@@ -925,10 +1011,12 @@ account.onChange(() => {
   const id = account.user?.id ?? null;
   if (id !== known) {
     known = id;
+    learn.use(account.user);
     listed = [];
     $('games-list').replaceChildren();
     if (!id) {
       // On a shared computer, the next person shouldn't find someone's games on the screen.
+      if (inLesson()) lesson.close();
       if (state.mine) {
         $('pgn').value = '';
         readInput();
@@ -1038,10 +1126,12 @@ let listed = [];
 let asked = 0;
 function openGames() {
   if ($('account-menu').matches(':popover-open')) $('account-menu').hidePopover();
+  if (inLesson()) return lesson.close(); // Which comes back here.
   if (document.body.dataset.view === 'review') showSetup();
   showTab('games');
   $('games-title').focus({ preventScroll: true });
   loadGames(false);
+  learn.refresh();
 }
 async function loadGames(more) {
   const games = history();
@@ -1067,6 +1157,7 @@ function showGames(more) {
     more ? el('button', { type: 'button', class: 'link', onclick: () => loadGames(true) }, 'Show more') : '',
     listed.length ? twice('Delete all my games', 'Really delete all of them?', { class: 'link' }, async () => {
       await history().removeAll();
+      learn.removedAll();
       await loadGames(false);
     }) : '',
   );
@@ -1086,6 +1177,7 @@ function gameItem(row) {
       el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', '))),
     twice(icon('#i-bin'), 'Delete?', { class: 'delete', 'aria-label': `Delete ${names}`, title: 'Delete this game' }, async () => {
       await history().remove(row.id);
+      learn.removed(row.id);
       listed = listed.filter((l) => l !== row);
       await loadGames(false);
     }));
@@ -1135,10 +1227,8 @@ async function openGame(id, button) {
 }
 /** Show a saved review without the engine. A game that has none yet goes back into the form. */
 async function showRow(row, mine = false) {
-  const parsed = parseGame(row.pgn);
-  const ratings = { white: row.white_rating, black: row.black_rating, site: row.rating_site ?? siteOf(parsed.headers) };
-  fillForm(row.pgn, ratings);
-  const game = withRatings(parsed, ratings);
+  const game = gameFrom(row);
+  fillForm(row.pgn, { white: row.white_rating, black: row.black_rating, site: game.headers.RatingSite });
   const evals = row.review && unpackEvals(row.review, game);
   if (!evals) return showSetup();
   const book = await openings();
@@ -1227,18 +1317,33 @@ function renderBoard({ fen, last }, { game, at, moves }) {
   const marks = [position, move?.label, move?.best, better].join();
   if (marks === shaped) return;
   shaped = marks;
-  const shapes = better ? [beat(better)] : [];
-  if (move && isError(move.label) && move.best) shapes.push(betterArrow(move.best), beat(move.best));
-  if (move) {
-    // On the corner of the square, but inside the board at its edges.
-    const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;
-    const top = ply.to[1] === (state.flipped ? '1' : '8') ? 0 : -14;
-    shapes.push({
-      orig: ply.to,
-      customSvg: { html: `<g transform="translate(${right} ${top}) scale(1.7)">${tileMarkup(move.label)}</g>`, center: 'orig' },
-    });
-  }
-  board.setAutoShapes(shapes);
+  board.setAutoShapes([...(better ? [beat(better)] : []), ...(move ? marksOf(ply, move) : [])]);
+}
+/** A move's label on its square and, after a mistake, an arrow for the better move. */
+function marksOf(ply, move) {
+  const shapes = isError(move.label) && move.best ? [betterArrow(move.best), beat(move.best)] : [];
+  // On the corner of the square, but inside the board at its edges.
+  const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;
+  const top = ply.to[1] === (state.flipped ? '1' : '8') ? 0 : -14;
+  shapes.push({
+    orig: ply.to,
+    customSvg: { html: `<g transform="translate(${right} ${top}) scale(1.7)">${tileMarkup(move.label)}</g>`, center: 'orig' },
+  });
+  return shapes;
+}
+/** Put any position on the board, outside of a review. `free` lets the side to move play. `shapes` is asked once the board has turned. */
+function layBoard({ fen, last, flipped, free = false, shapes = () => [] }) {
+  state.flipped = flipped;
+  drawn = shaped = '';
+  closePromotion();
+  const orientation = flipped ? 'black' : 'white';
+  if (board.state.orientation === orientation) board.cancelMove(); // Same as in renderBoard.
+  const color = fen.split(' ')[1] === 'w' ? 'white' : 'black';
+  board.set({
+    viewOnly: false, fen, orientation, turnColor: color, lastMove: last ? [last.uci.slice(0, 2), last.uci.slice(2, 4)] : undefined,
+    movable: { color: free ? color : undefined, dests: free ? destsOf(fen) : new Map() },
+  });
+  board.setAutoShapes(shapes());
 }
 
 /** Who is better, and by how much. `was` is the score one move earlier, which leaves a mark on the bar. */
@@ -1344,7 +1449,7 @@ function overviewText() {
   const errors = state.moves.filter((m) => isError(m?.label)).length;
   const worth = errors
     ? `${plural(errors, 'move')} worth a look.`
-    : 'No inaccuracies, misses, mistakes or blunders by either side.';
+    : 'No inaccuracies, missed chances, mistakes or blunders by either side.';
   switch (state.status) {
     case 'starting': return 'Key moments show up here as the engine finds them.';
     case 'download': return draftReady()
@@ -1676,4 +1781,4 @@ window.addEventListener('pageshow', (event) => {
   showAccount();
 });
 
-askForThreads(() => state.run === null && !account.busy && !$('pgn').value.trim());
+askForThreads(() => !working() && !account.busy && !$('pgn').value.trim());

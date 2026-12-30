@@ -1,10 +1,13 @@
 // "My games": what is kept of a game and its review, and the calls that keep it.
 // The table and its rules are in supabase/schema.sql.
+import { lessonsOf } from './lessons.js';
 
 /** How deep a saved review went. A shallower one never replaces a deeper one. */
 export const DEPTH = { none: 0, early: 1, quick: 2, thorough: 3, maximum: 4 };
 export const DEPTH_NAME = ['Not reviewed yet', 'Finished early', 'Quick', 'Thorough', 'Maximum'];
 export const PAGE = 30;
+/** The most games that are looked at together. */
+export const MOST = 200;
 const VERSION = 1;
 const TIMEOUT = 20_000;
 
@@ -37,7 +40,10 @@ export async function rowFor(pgn, game) {
 
 const round = (n) => (typeof n === 'number' ? Math.round(n * 10) / 10 : null);
 
-/** `evals` is enough to show the review again. `moves` is there to be searched across games. */
+/**
+ * `evals` is enough to show the review again. `moves` is there to be searched across games,
+ * and `lessons` is what the "Learn from your games" part needs to know about all of them.
+ */
 export function packReview({ game, evals, moves, accuracy, opening }) {
   return {
     v: VERSION,
@@ -46,6 +52,7 @@ export function packReview({ game, evals, moves, accuracy, opening }) {
     moves: moves.map((m, i) => ({
       san: game.plies[i].san, color: game.plies[i].color, label: m.label, loss: round(m.loss), best: m.best,
     })),
+    lessons: lessonsOf({ game, evals, moves }),
     evals: evals.map((e) => ({ ...e, lines: e.lines.map((l) => ({ ...l, pv: l.pv.join(' ') })) })),
   };
 }
@@ -78,6 +85,12 @@ export function historyOf(client) {
         .order('saved_at', { ascending: false }).order('id').range(from, from + PAGE));
       return { rows: rows.slice(0, PAGE), more: rows.length > PAGE };
     },
+    /** The latest games with what they have to teach, but without their reviews. */
+    overview: () => send(games()
+      .select('id, fingerprint, white, black, played_on, depth, lessons:review->lessons')
+      .order('saved_at', { ascending: false }).order('id').range(0, MOST - 1)),
+    /** A review for a game that is already kept. Its place in the list stays the same. */
+    saveReview: (id, depth, review) => send(games().update({ depth, review }).eq('id', id).lte('depth', depth)),
     async open(id) {
       const [row] = await send(games().select('*').eq('id', id));
       if (!row) throw new Error('This game is no longer there.');

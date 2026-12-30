@@ -46,8 +46,8 @@
 
 /* --mark fills a square badge under white strokes. --word is the same idea as text. */
 [data-label] { --mark: #6d5f69; --word: var(--soft); }
-[data-label="brilliant"] { --mark: #0b7c86; --word: light-dark(#086a73, #58cbd6); }
-[data-label="great"] { --mark: #2f64ae; --word: light-dark(#2a5a9e, #8db8f3); }
+[data-label="brilliant"] { --mark: #e9b824; --word: light-dark(#6f5600, #f5cf4f); }
+[data-label="great"] { --mark: #b5179e; --word: light-dark(#9c1488, #f58fe2); }
 [data-label="best"] { --mark: #1f7a45; --word: light-dark(#1c6d3e, #6dcb93); }
 [data-label="excellent"] { --mark: #4a7f35; --word: light-dark(#40702d, #9ccb84); }
 [data-label="good"] { --mark: #5f7a61; --word: light-dark(#4d674f, #adc6ae); }
@@ -98,6 +98,9 @@ button:disabled { cursor: default; }
 .tile rect { fill: var(--mark); }
 .tile path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .tile .solid { fill: #fff; stroke: none; }
+/* White can't be read on gold. The edge keeps it apart from the yellow of the last move. */
+.tile[data-label="brilliant"] path { stroke: #3a2433; }
+.tile[data-label="brilliant"] rect { stroke: #3a2433; stroke-width: 1.4; }
 
 /* ---------- The table ---------- */
 .table { background: var(--table); color: var(--on-table); padding: 0 0.75rem 0.5rem; }
@@ -131,6 +134,13 @@ button:disabled { cursor: default; }
 .menu h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
 .menu-buttons { display: grid; gap: 0.5rem; margin-top: 0.8rem; }
 .menu .error { font-size: 0.92rem; }
+/* White or near black, because Google allows its logo in colour on few other backgrounds. */
+.button.provider {
+  display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+  border-color: light-dark(#747775, #8e918f); background: light-dark(#ffffff, #131314); color: light-dark(#1f1f1f, #e3e3e3);
+}
+.button.provider:hover:not(:disabled) { background: light-dark(#f2f2f2, #27272a); }
+.button.provider svg { flex: none; width: 1.2rem; height: 1.2rem; }
 .button:disabled { opacity: 0.55; }
 
 .board-column { width: 100%; max-width: 38rem; margin: 0 auto; }
@@ -239,6 +249,31 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 .tabs button:hover { color: var(--ink); }
 .tabs [aria-pressed="true"] { background: var(--raised); color: var(--ink); }
 #games-title { outline: none; }
+.card { display: grid; gap: 0.6rem; margin-top: 1.2rem; padding: 1rem 1.1rem 1.1rem; border-radius: 6px; background: color-mix(in oklab, var(--accent) 11%, var(--raised)); }
+.card h3 { margin: 0.5rem 0 0; font-size: 1rem; font-weight: 650; }
+.card .fine { margin: 0; }
+.card .check { margin: 0; color: var(--ink); }
+.card .link { font-size: inherit; }
+.card .bar { background: color-mix(in oklab, var(--accent) 22%, var(--raised)); }
+.kicker { font-weight: 600; }
+.habits { padding: 0; list-style: none; }
+.habits li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid var(--rule); }
+.habits .button { padding-block: 0.25rem; font-size: 0.95rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.3rem; }
+.button.strong { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.button.strong:hover { background: var(--accent-hover); }
+.queue { margin-top: 1.2rem; padding: 0.7rem 0.8rem; border: 1px solid var(--rule); border-radius: 5px; background: var(--raised); }
+.setup .import { margin-top: 1.2rem; }
+.import-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.import-row input {
+  flex: 1 1 12rem; min-width: 0; padding: 0.55rem 0.8rem; background: var(--raised); color: inherit; font: inherit;
+  border: 1px solid color-mix(in oklab, var(--soft) 75%, var(--raised)); border-radius: 5px;
+}
+.check { display: flex; align-items: center; gap: 0.5rem; width: fit-content; margin-top: 0.6rem; color: var(--soft); cursor: pointer; }
+.check input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+.import .fine { margin-top: 0.5rem; }
+.import .fine:empty { display: none; }
+.independent { margin-top: 2rem; padding-top: 0.9rem; border-top: 1px solid var(--rule); }
 .games { margin: 1.2rem 0 0; padding: 0; list-style: none; }
 .games li { display: flex; align-items: stretch; border: 1px solid var(--rule); border-top-width: 0; background: var(--raised); }
 .games li:first-child { border-top-width: 1px; border-radius: 5px 5px 0 0; }
@@ -265,6 +300,7 @@ textarea::placeholder { color: var(--soft); opacity: 1; }
 [aria-invalid="true"] { border-color: light-dark(#b01c31, #ff8d97); }
 .under-field { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: 0.3rem; }
 #picker { margin-top: 0.9rem; }
+#picker .button { margin-top: 0.5rem; }
 .error { margin-top: 0.75rem; color: light-dark(#b01c31, #ff8d97); font-weight: 550; }
 .presets { margin: 1.4rem 0; padding: 0; border: 0; min-width: 0; }
 .presets label {
@@ -381,13 +417,14 @@ details p { margin-top: 0.5rem; }
 
 .moments { display: grid; margin: 0 -0.5rem; padding: 0; list-style: none; }
 .moments button {
-  display: grid; grid-template-columns: 1.25rem 5.6rem minmax(0, 1fr) auto; align-items: center; gap: 0.6rem; width: 100%;
+  display: grid; grid-template-columns: 1.25rem 5.6rem minmax(6.6rem, 1fr) auto; align-items: center; gap: 0.6rem; width: 100%;
   padding: 0.24rem 0.5rem; border: 0; border-radius: 4px; background: none; text-align: left; transition: background-color 120ms;
 }
 .moments button:hover { background: var(--hover); }
+@media (max-width: 24rem) { .moments button { grid-template-columns: 1.25rem 5.2rem minmax(6.7rem, 1fr) auto; gap: 0.3rem; } }
 .moments b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .moment-label, .swing { color: var(--soft); }
-.swing { font-variant-numeric: tabular-nums; }
+.swing { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .arrives { animation: arrive 420ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes arrive { from { opacity: 0; transform: translateX(-0.75rem); } }
 
@@ -417,8 +454,8 @@ details p { margin-top: 0.5rem; }
 .summary thead th { height: 2.6rem; padding-left: 0.4rem; vertical-align: bottom; font-weight: 600; font-size: 0.82rem; line-height: 1.25; }
 .summary thead .chip { display: block; margin: 0 0 0.35rem auto; }
 .clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.summary thead td { width: 7.2rem; }
-.summary tbody th { text-align: left; }
+.summary thead td { width: 8.7rem; } /* "Missed chance" on one line */
+.summary tbody th { text-align: left; white-space: nowrap; }
 .summary tbody .tile-box { margin-right: 0.6rem; width: 1.15rem; height: 1.15rem; vertical-align: -0.22rem; }
 .summary td { font-weight: 600; }
 .summary td.none { color: var(--soft); font-weight: 400; }
@@ -435,6 +472,20 @@ details p { margin-top: 0.5rem; }
   #moves { position: absolute; inset: 0; max-height: none; }
   .summary { order: 0; }
 }
+
+/* ---------- Lesson ---------- */
+[data-view="lesson"] .controls { display: none; }
+/* The bar would give the answer away. */
+[data-view="lesson"] .eval { visibility: hidden; }
+[data-view="lesson"] .caption { height: auto; min-height: 1.9rem; }
+.lesson .detail { gap: 0.8rem; }
+.lesson h2 { outline: none; }
+.lines { display: grid; gap: 0.3rem; }
+.lines:empty { display: none; }
+.habit { padding: 0.7rem 0.9rem; border-radius: 5px; background: color-mix(in oklab, var(--accent) 11%, var(--raised)); }
+.right { color: light-dark(#1c6d3e, #6dcb93); font-weight: 600; }
+.results { display: grid; gap: 0.4rem; padding: 0; list-style: none; }
+.results li { display: flex; align-items: center; gap: 0.6rem; }
 
 /* The mark alone, so the buttons fit. */
 @media (max-width: 27rem) { [data-view="review"] .name span { display: none; } }
