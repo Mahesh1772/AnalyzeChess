@@ -131,6 +131,13 @@ button:disabled { cursor: default; }
 .menu h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
 .menu-buttons { display: grid; gap: 0.5rem; margin-top: 0.8rem; }
 .menu .error { font-size: 0.92rem; }
+/* White or near black, because Google allows its logo in colour on few other backgrounds. */
+.button.provider {
+  display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+  border-color: light-dark(#747775, #8e918f); background: light-dark(#ffffff, #131314); color: light-dark(#1f1f1f, #e3e3e3);
+}
+.button.provider:hover:not(:disabled) { background: light-dark(#f2f2f2, #27272a); }
+.button.provider svg { flex: none; width: 1.2rem; height: 1.2rem; }
 .button:disabled { opacity: 0.55; }
 
 .board-column { width: 100%; max-width: 38rem; margin: 0 auto; }

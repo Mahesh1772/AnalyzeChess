@@ -997,7 +997,12 @@ function showAccount() {
   ] : [
     el('h2', {}, 'Sign in to keep your games'),
     el('p', { class: 'fine' }, 'Your games and reviews are saved, so you can open them again on any device and learn from the mistakes you repeat. Without an account, they stay on this one.'),
-    buttons(...SUPABASE.providers.map((id) => button(`Continue with ${PROVIDERS[id]}`, () => signIn(id), running()))), wait ?? '',
+    buttons(...SUPABASE.providers.map((id) => {
+      const choice = button(`Continue with ${PROVIDERS[id]}`, () => signIn(id), running());
+      choice.classList.add('provider');
+      choice.prepend(icon(`#i-${id}`));
+      return choice;
+    })), wait ?? '',
   ]));
 }
 $('account-menu').addEventListener('beforetoggle', (event) => event.newState === 'open' && showAccount());
