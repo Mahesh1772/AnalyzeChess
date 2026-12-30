@@ -1332,24 +1332,4 @@ buildBoard();
 buildVoiceMenu();
 preview();
 
-/**
- * A game handed over in the address, as the Chrome extension does: #pgn=...
- * That part of an address never leaves the browser.
- */
-function openFromAddress() {
-  if (!location.hash.startsWith('#pgn=')) return;
-  let pgn = '';
-  try {
-    pgn = decodeURIComponent(location.hash.slice(5));
-  } catch { /* Cut off on the way. The form explains what is missing. */ }
-  // Out of the address, so a reload or a bookmark doesn't start it again.
-  history.replaceState(null, '', location.pathname + location.search);
-  if (document.body.dataset.view === 'review') showSetup();
-  $('pgn').value = pgn;
-  readInput();
-  $('form').requestSubmit();
-}
-window.addEventListener('hashchange', openFromAddress);
-openFromAddress();
-
 askForThreads(() => state.run === null && !$('pgn').value.trim());

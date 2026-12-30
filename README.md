@@ -23,7 +23,6 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 - **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
 - **Voice** reads each explanation aloud. It is off until you choose one from the speech button: the device's own
   voice, or a more natural one that is downloaded once (21 MB). Both run on your device.
-- **From chess.com**: the Chrome extension in `extension/` offers a review when your game ends. See its README.
 
 ## How a review works
 
