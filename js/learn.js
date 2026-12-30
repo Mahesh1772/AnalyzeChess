@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 /** The most games taken from one paste. */
 export const PASTE = 100;
 /** The largest choice in the import form. */
-const MOST_ASKED = 100;
+const MOST_ASKED = 50;
 /** Minutes to review a game on a laptop, at the Quick setting. */
 const EACH = 0.5;
 /** Shorter games were given up at the start, and have nothing to teach. */

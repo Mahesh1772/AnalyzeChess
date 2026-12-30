@@ -36,7 +36,7 @@ running the engine. Pasting the same game again updates it, and a quick review n
 
 ### Getting games in
 
-- **From Chess.com**: type a username in My games to get the last 20, 50 or 100 games. This uses Chess.com's
+- **From Chess.com**: type a username in My games to get the last 20 or 50 games. This uses Chess.com's
   [public API](https://support.chess.com/en/articles/9650547), which needs no key and is asked for one thing at a time.
   Browsers that say they are automated ("HeadlessChrome") are refused.
 - **Only the latest one**: New game has a button that looks up your last game, says when it ended, and asks if it is the
