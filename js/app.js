@@ -888,6 +888,11 @@ function betterArrow(uci) {
     + `<path class="head" transform="translate(${50 + x * 100} ${50 + y * 100}) rotate(${angle})" d="M-51-34.500V34.500L1 0z"/></g>`;
   return { orig, customSvg: { html, center: 'orig' } };
 }
+/** Three quick beats on the square a better move goes to. */
+const beat = (uci) => ({
+  orig: uci.slice(2, 4), customSvg: { html: '<rect class="beat" x="5" y="5" width="90" height="90" rx="9"/>', center: 'orig' },
+});
+
 let drawn = '';
 let shaped = '';
 /** The engine reports many times a second. The board is only touched for real changes, or it would drop a piece being dragged. */
@@ -908,11 +913,14 @@ function renderBoard({ fen, last }, { game, at, moves }) {
   }
   const ply = state.line ? null : game.plies[at - 1];
   const move = ply ? moves[at - 1] : null;
-  const marks = [position, move?.label, move?.best].join();
+  const { line } = state;
+  // Its first move is the better one. The rest only show where that leads.
+  const better = line?.title === 'Better' && line.at === 1 ? line.moves[0].uci : null;
+  const marks = [position, move?.label, move?.best, better].join();
   if (marks === shaped) return;
   shaped = marks;
-  const shapes = [];
-  if (move && isError(move.label) && move.best) shapes.push(betterArrow(move.best));
+  const shapes = better ? [beat(better)] : [];
+  if (move && isError(move.label) && move.best) shapes.push(betterArrow(move.best), beat(move.best));
   if (move) {
     // On the corner of the square, but inside the board at its edges.
     const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;
