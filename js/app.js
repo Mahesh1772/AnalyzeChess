@@ -20,6 +20,7 @@ import { gameFrom, reviewQueue } from './queue.js';
 import { latestGame } from './latest.js';
 import { learning, PASTE } from './learn.js';
 import { lessons } from './lesson.js';
+import { deeperThan, merged } from './rescore.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -49,6 +50,7 @@ const state = {
   pgn: '',
   depth: DEPTH.none, // how far this review was asked to go, see DEPTH
   mine: false, // opened from "My games"
+  before: null, // the finished review that is being made again with a deeper setting, see rescore
 };
 let board = null;
 
@@ -274,6 +276,7 @@ function showSetup() {
 }
 $('new-game').addEventListener('click', showSetup);
 $('stop').addEventListener('click', () => {
+  if (state.before) return putBack();
   if (!draftReady()) return showSetup();
   // The draft is already a usable review, so stopping keeps it.
   state.run?.abort();
@@ -298,13 +301,13 @@ function lay(game, known) {
   setAuto(null); // Whatever was moving belongs to the game before.
   Object.assign(state, {
     game, run: null, evals: new Array(game.plies.length + 1).fill(null), moves: [], accuracy: null,
-    opening: null, at: 0, line: null, trial: null, book: null, fresh: [], draftLabels: [], mine: false, ...known,
+    opening: null, at: 0, line: null, trial: null, book: null, fresh: [], draftLabels: [], mine: false, before: null, ...known,
   });
   lookout?.close();
   lookout = openLookout();
   heard = null;
   keeping = null;
-  $('save-again').hidden = true;
+  $('save-again').hidden = $('deeper').hidden = $('deeper-error').hidden = true;
   setView('review');
   buildMoves();
   buildSquares();
@@ -313,17 +316,26 @@ function lay(game, known) {
 async function start(game, presetName, pgn) {
   latest.close();
   queue.pause(); // This one has someone waiting for it.
-  const preset = PRESETS[presetName];
   const run = new AbortController();
   lay(game, { run, pgn, depth: DEPTH[presetName], status: 'starting' });
   keep(DEPTH.none);
-  $('stop').textContent = 'Stop';
+  getGoing('Stop');
+  setAuto(calm.matches ? null : 'replay');
+  render();
+  await work(run, presetName);
+}
+
+function getGoing(stop) {
+  $('stop').textContent = stop;
   $('stop').classList.remove('spent');
   stayAwake(true);
   setStatus('Starting the engine', '', 0);
-  setAuto(calm.matches ? null : 'replay');
-  render();
+}
 
+/** Have the engine review the game on the screen, start to finish. */
+async function work(run, presetName) {
+  const preset = PRESETS[presetName];
+  const { game } = state;
   let set = null;
   let early = null;
   const clock = reviewClock(preset, eventful);
@@ -339,7 +351,7 @@ async function start(game, presetName, pgn) {
       onDownload: (part) => {
         if (state.run !== run) return;
         // The small engine drafts the review while the big one is on its way.
-        if (!early && part < 0.9) early = earlyDraft(game, book, run);
+        if (!early && !state.before && part < 0.9) early = earlyDraft(game, book, run);
         download.add(part, 1 - part);
         const first = state.status !== 'download';
         state.status = 'download';
@@ -365,6 +377,7 @@ async function start(game, presetName, pgn) {
   } catch (err) {
     if (run.signal.aborted || state.run !== run) return;
     console.error(err);
+    if (state.before) return putBack(err.message || 'The analysis stopped unexpectedly.');
     showSetup();
     showError(err.message || 'The analysis stopped unexpectedly. Try again.');
   } finally {
@@ -399,6 +412,47 @@ function earlyDraft(game, book, run) {
   return early;
 }
 
+/** How far the review on the screen really went. */
+const depthNow = () => (state.status === 'stopped' ? DEPTH.early : state.depth);
+
+/**
+ * Review the game on the screen again with a deeper setting. The finished review stays
+ * until there is something better, see take(), and comes back if this doesn't get to the end.
+ */
+async function rescore(presetName) {
+  if (running() || !deeperThan(depthNow()).includes(presetName)) return;
+  queue.pause();
+  const run = new AbortController();
+  const { evals, moves, accuracy, fresh, draftLabels, depth, status } = state;
+  Object.assign(state, {
+    before: { evals, moves, accuracy, fresh, draftLabels, depth, status, keeping },
+    run, depth: DEPTH[presetName], status: 'starting', draftLabels: moves.map((m) => m.label),
+  });
+  keeping = null; // What becomes of the earlier review is noted there, but no longer shown.
+  $('save-again').hidden = $('deeper').hidden = $('deeper-error').hidden = true;
+  getGoing('Cancel');
+  $('stop').focus({ preventScroll: true }); // The button that was just used is gone.
+  announce(`Reviewing again at the ${DEPTH_NAME[state.depth]} setting. Your earlier review stays until there is something better.`);
+  render();
+  await work(run, presetName);
+}
+/** Go back to the finished review, exactly as it was. `problem` says why, unless someone asked for it. */
+function putBack(problem = null) {
+  const { keeping: kept, ...review } = state.before;
+  const focused = document.activeElement === $('stop');
+  state.run.abort();
+  Object.assign(state, review);
+  keeping = kept;
+  finish(review.status);
+  document.title = matchTitle();
+  if (focused) $('deeper').focus({ preventScroll: true });
+  announce(problem ? '' : 'Your earlier review is back.');
+  $('deeper-error').textContent = problem ? `${problem} Your earlier review is still here.` : '';
+  $('deeper-error').hidden = !problem;
+  keepShown(); // Someone may have signed in meanwhile.
+  render();
+}
+
 /** Roughly how many positions will get the deeper look: both sides of every move that shifted the score. */
 function eventful() {
   const { evals, moves } = state;
@@ -415,10 +469,14 @@ function eventful() {
 /** One progress report from the engine. */
 function take(update, clock, early) {
   const { phase, done, total } = update;
-  // Until the new draft reaches a move, keep what the early one said about it.
-  state.evals = early ? update.evals.map((e, i) => e ?? early.evals[i]) : update.evals;
-  state.moves = early ? update.moves.map((m, i) => m ?? early.moves[i]) : update.moves;
-  state.accuracy = update.accuracy ?? early?.accuracy ?? null;
+  const { before } = state;
+  if (before) Object.assign(state, merged(state.game, before, update.evals, state.book?.has));
+  else {
+    // Until the new draft reaches a move, keep what the early one said about it.
+    state.evals = early ? update.evals.map((e, i) => e ?? early.evals[i]) : update.evals;
+    state.moves = early ? update.moves.map((m, i) => m ?? early.moves[i]) : update.moves;
+    state.accuracy = update.accuracy ?? early?.accuracy ?? null;
+  }
   clock.add(update);
   const wasReady = state.draftLabels.length > 0;
   const part = update.progress ?? (phase === 'scan' ? (done / total) * 0.6 : phase === 'done' ? 1 : null);
@@ -426,7 +484,7 @@ function take(update, clock, early) {
   if (phase === 'draft') {
     state.status = 'draft';
     state.draftEvals = [...update.evals];
-    setStatus(early ? 'Checking the draft' : 'First look at every move', `${done} of ${total}`, part);
+    setStatus(before ? 'Looking deeper' : early ? 'Checking the draft' : 'First look at every move', `${done} of ${total}`, part);
   } else if (phase === 'done') {
     finish('done');
     keep(state.depth);
@@ -434,6 +492,7 @@ function take(update, clock, early) {
     state.status = phase === 'recheck' ? 'deeper' : 'refine';
     state.fresh = update.evals.map((e, i) =>
       Boolean(e) && (phase === 'recheck' || !e.lines?.length || e !== state.draftEvals?.[i]));
+    if (before) state.fresh = state.evals.map((e, i) => Boolean(before.fresh[i]) || e !== before.evals[i]);
     setStatus(
       phase === 'recheck' ? 'Last look at key moments' : 'Second look, deeper',
       withTime(`${done} of ${total}`, clock), part,
@@ -465,7 +524,7 @@ function renderSoon() {
 }
 
 function finish(status) {
-  state.run = null;
+  state.run = state.before = null;
   state.status = status;
   if (state.auto === 'replay' || state.auto === 'tour') setAuto(null);
   stayAwake(false);
@@ -482,9 +541,25 @@ function finish(status) {
 function showOutcome() {
   const stopped = state.status === 'stopped';
   const about = stopped ? 'Parts of this are still a draft' : [resultText(state.game), lengthText(state.game)].filter(Boolean).join(', ');
-  setStatus(stopped ? 'Finished early' : 'Review ready', [about, KEEPING[keeping?.status]].filter(Boolean).join('. '), 1);
+  setStatus(stopped ? 'Finished early' : `${DEPTH_NAME[state.depth]} review ready`, [about, KEEPING[keeping?.status]].filter(Boolean).join('. '), 1);
   $('save-again').hidden = keeping?.status !== 'failed';
+  $('deeper').hidden = !deeperThan(depthNow()).length;
 }
+
+/** The deeper settings, in the words they have in the form. */
+function buildDeeperMenu() {
+  $('deeper-choices').replaceChildren(...deeperThan(depthNow()).map((name) => {
+    const { nextElementSibling: about } = $('form').querySelector(`[name="preset"][value="${name}"]`);
+    return el('button', {
+      type: 'button', class: 'choice',
+      onclick() {
+        $('deeper-menu').hidePopover();
+        rescore(name);
+      },
+    }, ...about.cloneNode(true).childNodes);
+  }));
+}
+$('deeper-menu').addEventListener('beforetoggle', (event) => event.newState === 'open' && buildDeeperMenu());
 
 const matchTitle = () => `${playerName('w')} vs ${playerName('b')}`;
 /** Book moves are settled by the openings list, so they get no second check to wait for. */
@@ -914,21 +989,23 @@ voice.onState((news) => {
 
 // ---------- Menus ----------
 
-/** Open a menu under its button, inside the window. */
+/** Open a menu under its button, inside the window. Low on the screen, it goes above the button. */
 function placeMenu(name) {
   $(`${name}-menu`).addEventListener('beforetoggle', (event) => {
     if (event.newState !== 'open') return;
     const box = $(name).getBoundingClientRect();
     const room = document.documentElement.clientWidth;
     const width = Math.min(352, room - 16);
+    const above = box.top > innerHeight * 0.55;
     Object.assign($(`${name}-menu`).style, {
-      width: `${width}px`, top: `${box.bottom + 6}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+      width: `${width}px`, top: above ? 'auto' : `${box.bottom + 6}px`, bottom: above ? `${innerHeight - box.top + 6}px` : 'auto', left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
     });
   });
 }
 placeMenu('voice');
 placeMenu('pieces');
 placeMenu('account');
+placeMenu('deeper');
 
 // The pictures are in css/pieces.css. The first set is the default, also in index.html.
 const PIECE_SETS = [['merida', 'Merida'], ['celtic', 'Celtic'], ['fantasy', 'Fantasy']];
@@ -1103,7 +1180,7 @@ async function signIn(provider) {
     pgn: $('pgn').value, which: $('which').value, preset: new FormData($('form')).get('preset'),
     white: RATING.w.value, black: RATING.b.value, site: $('rating-site').value,
   };
-  const row = reviewed ? { ...await rowFor(state.pgn, state.game), ...packed(state.status === 'stopped' ? DEPTH.early : state.depth) } : null;
+  const row = reviewed ? { ...await rowFor(state.pgn, state.game), ...packed(depthNow()) } : null;
   // A file with thousands of games can be too big to put aside. Then only the chosen one is.
   for (const aside of [{ form, row }, { form: { ...form, pgn: chosenText(), which: '' }, row }]) {
     try {
@@ -1172,7 +1249,7 @@ async function keep(depth) {
 /** Save a finished review that was made as a guest. */
 function keepShown() {
   if (document.body.dataset.view !== 'review' || running() || !draftReady() || state.mine || keeping) return;
-  keep(state.status === 'stopped' ? DEPTH.early : state.depth);
+  keep(depthNow());
 }
 $('save-again').addEventListener('click', () => keep(keeping.depth));
 
@@ -1576,6 +1653,7 @@ function overviewText() {
   const worth = errors
     ? `${plural(errors, 'move')} worth a look.`
     : 'No inaccuracies, missed chances, mistakes or blunders by either side.';
+  if (state.before) return `Reviewing this game again at the ${DEPTH_NAME[state.depth]} setting. Labels and accuracy can still change as the engine looks deeper.`;
   switch (state.status) {
     case 'starting': return 'Key moments show up here as the engine finds them.';
     case 'download': return draftReady()
@@ -1842,7 +1920,7 @@ function renderSummary() {
   if (box.dataset.shows === text && box.game === state.game) return;
   box.dataset.shows = text;
   box.game = state.game;
-  const draft = running();
+  const draft = running() && !state.before;
   box.classList.toggle('draft', draft);
   const cell = (n) => el('td', { class: n ? undefined : 'none' }, String(n));
   box.replaceChildren(
