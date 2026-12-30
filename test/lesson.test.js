@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { judged } from '../js/lesson.js';
+import { furthest, judged, spoken, stepFrom, whereText } from '../js/lesson.js';
 import { parseGame } from '../js/pgn.js';
+import { sentences, speakable } from '../js/voice.js';
 
 // White is about to be mated because of g4. The review knew two better moves, d4 and e4.
 const game = parseGame('1. f3 e5 2. g4 Qh4# 0-1');
@@ -34,4 +35,44 @@ test('asks the engine about any other move', async () => {
 test('a move that ends the game needs no engine', async () => {
   const mate = await judged({ game, evals }, 3, 'd8h4', { look: never });
   assert.deepEqual([mate.right, mate.evals[4].score], [true, { mated: 'w' }]);
+});
+
+test('an open question hides the rest of the game', () => {
+  assert.equal(furthest({ kind: 'test', i: 20, plies: 60, solved: false }), 20);
+  assert.equal(furthest({ kind: 'test', i: 20, plies: 60, solved: true }), 60);
+  assert.equal(furthest({ kind: 'teach', i: 20, plies: 60, solved: false }), 60);
+});
+
+test('steps through the game, and past a move that was tried', () => {
+  assert.deepEqual([stepFrom(5, -1, 9), stepFrom(5, 1, 9)], [4, 6]);
+  assert.deepEqual([stepFrom(0, -1, 9), stepFrom(9, 1, 9)], [0, 9], 'stays at the ends');
+  assert.deepEqual([stepFrom(5.5, -1, 9), stepFrom(5.5, 1, 9)], [5, 6], 'the question, or what was played');
+  assert.equal(stepFrom(5.5, 1, 5), 5.5, 'nothing past an open question');
+});
+
+test('says where in the game someone is', () => {
+  const step = { kind: 'test', slip: { i: 2, color: 'w' }, game };
+  const say = (at, more) => whereText(step, { at, ...more }, 'Ann');
+  assert.equal(say(0), 'The start of your game against Ann');
+  assert.equal(say(1), 'Your game against Ann, move 1');
+  assert.equal(say(2), 'White to play');
+  assert.equal(whereText({ ...step, kind: 'teach' }, { at: 3 }, 'Ann'), 'Your game against Ann, move 2');
+  assert.equal(say(2.5, { tried: 'e4' }), 'Your move, e4');
+  assert.equal(say(2.5, { tried: 'e4', answer: true }), 'The answer, e4');
+  assert.equal(say(2.5, { tried: 'e4', line: 'What follows' }), 'Looking at an engine line: what follows');
+});
+
+test('has something natural to say at every point', () => {
+  const heard = (text) => sentences(speakable(text));
+  assert.deepEqual(heard(spoken.mistake({ san: 'Nxe5', label: 'blunder', idea: null, aloud: ['Rook gone.'], habit: 'Look first.' })),
+    ['You played knight takes e5, which is a blunder.', 'Rook gone.', 'The habit: Look first.']);
+  assert.deepEqual(heard(spoken.question('b')), ['You are Black.', 'What would you play?', 'Make a move on the board.']);
+  const good = { san: 'Qb8+', label: 'best', idea: 'It checks.', aloud: [], inGame: 'In the game you played Kf1, a mistake.' };
+  assert.deepEqual(heard(spoken.solved(good)),
+    ['Yes, that works.', 'queen to b8, check, is the best move.', 'It checks.', 'In the game you played king to f1, a mistake.']);
+  assert.equal(heard(spoken.solved({ ...good, answer: true }))[0], 'queen to b8, check, is the best move.');
+  assert.equal(spoken.wrong({ san: 'Kf1', label: 'mistake', why: null, rest: 'The strongest answer is Qe2.' }),
+    'Kf1 is a mistake. The strongest answer is Qe2.');
+  assert.equal(spoken.result({ score: '2 of 4 solved at the first try', habit: 'Look first.' }),
+    '2 of 4 solved at the first try. For your next game: Look first.');
 });

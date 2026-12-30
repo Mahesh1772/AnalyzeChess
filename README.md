@@ -23,6 +23,11 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 
 - **Try your own moves**: move any piece, at any point in the game or in an engine line. The bar, the label and the
   explanation follow your move, next to what happened in the game. Escape goes back.
+- **Next mistake** (or `m`) plays the moves of both sides up to the next mistake and stops there. Press it again to be
+  there at once.
+- **Look deeper** reviews a finished game again with a deeper setting: Thorough or Maximum after Quick, Maximum after
+  Thorough. The review you have stays on the screen, and each score is replaced once the engine has something better.
+  Cancel brings the earlier review back.
 - **The bar beside the board** shows who is better. The orange mark is where it stood one move earlier.
 - **Pieces**: Merida, Celtic or Fantasy, from the pawn button.
 - **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
@@ -32,7 +37,8 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 ## Accounts and My games
 
 Signing in saves every game you analyze, and its review when it is done. A saved review opens again on any device without
-running the engine. Pasting the same game again updates it, and a quick review never replaces a deeper one.
+running the engine. Pasting the same game again updates it, and a quick review never replaces a deeper one. In the list,
+the games you won are shaded green and the ones you lost red.
 
 ### Getting games in
 
@@ -56,6 +62,10 @@ From 20 reviewed games on, My games shows the habit that costs you the most, and
 your mistakes explained, then up to six positions from your other games to solve. Some of those are calm on purpose,
 because in a real game nobody says when there is something to find. Any good move counts. What you miss comes back after
 1, 3, 7 and 21 days.
+
+Each position starts with a quick run through the game that led to it. The buttons and arrow keys step back and forth
+through that game, but not past a position you haven't answered yet. Try again asks the same position once more, also after
+a good answer. Only the first try counts. With a voice switched on, lessons are read aloud too.
 
 - `js/lessons.js` files each mistake under a habit: loose pieces, walking into tactics, missed material, mates allowed
   or missed, the opening, the endgame. What fits none of them is counted, but not taught.

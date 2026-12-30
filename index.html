@@ -147,9 +147,18 @@
     <section id="review" class="review" aria-label="Review" hidden>
       <div class="status" id="status">
         <div class="status-text"><b id="status-main"></b><span id="status-side"></span></div>
-        <button type="button" class="button" id="stop">Stop</button>
-        <button type="button" class="button" id="save-again" hidden>Save again</button>
+        <div class="status-buttons">
+          <button type="button" class="button" id="stop">Stop</button>
+          <button type="button" class="button" id="save-again" hidden>Save again</button>
+          <button type="button" class="button" id="deeper" popovertarget="deeper-menu" hidden>Look deeper</button>
+        </div>
         <div class="bar" id="bar" role="progressbar" aria-label="Analysis" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <p class="error" id="deeper-error" role="alert" hidden></p>
+      </div>
+      <div id="deeper-menu" class="menu" popover role="group" aria-labelledby="deeper-title">
+        <h2 id="deeper-title">Review this game again</h2>
+        <div id="deeper-choices"></div>
+        <p class="fine">This review stays on the screen until the engine finds something better. You can cancel at any time.</p>
       </div>
       <!-- The curve and the squares are the same game twice over: who was better, and how each move was judged. -->
       <div class="map" id="map" aria-hidden="true">
@@ -169,7 +178,10 @@
     <section id="lesson" class="review lesson" aria-label="Lesson" hidden>
       <div class="status">
         <div class="status-text"><b id="lesson-main"></b><span id="lesson-side"></span></div>
-        <button type="button" class="button" id="lesson-leave">Leave</button>
+        <div class="status-buttons">
+          <button type="button" class="button" id="lesson-voice" popovertarget="voice-menu"><svg aria-hidden="true"><use href="#i-voice"/></svg><span>Read aloud</span></button>
+          <button type="button" class="button" id="lesson-leave">Leave</button>
+        </div>
         <div class="bar" id="lesson-bar" role="progressbar" aria-label="Lesson" aria-valuemin="0" aria-valuemax="100"><i></i></div>
       </div>
       <div id="lesson-detail" class="detail" aria-live="polite"></div>

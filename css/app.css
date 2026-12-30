@@ -134,6 +134,12 @@ button:disabled { cursor: default; }
 .menu h2 { font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
 .menu-buttons { display: grid; gap: 0.5rem; margin-top: 0.8rem; }
 .menu .error { font-size: 0.92rem; }
+#deeper-choices { display: grid; gap: 0.1rem; margin-top: 0.4rem; }
+.choice {
+  margin: 0 -0.5rem; padding: 0.5rem; border: 0; border-radius: 4px; background: none; color: var(--soft); text-align: left;
+}
+.choice:hover { background: var(--hover); }
+.choice b { display: block; color: var(--accent); font-weight: 650; }
 /* White or near black, because Google allows its logo in colour on few other backgrounds. */
 .button.provider {
   display: flex; align-items: center; justify-content: center; gap: 0.6rem;
@@ -283,8 +289,14 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 .games li:first-child { border-top-width: 1px; border-radius: 5px 5px 0 0; }
 .games li:last-child { border-radius: 0 0 5px 5px; }
 .games li:only-child { border-radius: 5px; }
+/* The rows also say "You won" or "You lost", so the shade is never the only sign. */
+.games [data-outcome="won"] { background: light-dark(color-mix(in oklab, #1f9a52 13%, var(--raised)), color-mix(in oklab, #1f9a52 27%, var(--raised))); }
+.games [data-outcome="lost"] { background: color-mix(in oklab, #d12f45 12%, var(--raised)); }
 .games button { border: 0; background: none; transition: background-color 120ms; }
 .games button:hover:not(:disabled) { background: var(--hover); }
+.games :is([data-outcome="won"], [data-outcome="lost"]) :is(button:not(:disabled), .pick:not(:has(:checked))):hover {
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+}
 .games .open { flex: 1; min-width: 0; padding: 0.6rem 0.8rem; text-align: left; }
 .games .open > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games .open b { font-weight: 650; }
@@ -367,6 +379,14 @@ details p { margin-top: 0.5rem; }
 .status-text span { color: var(--soft); font-variant-numeric: tabular-nums; }
 .status .button { padding: 0.25rem 0.75rem; font-size: 0.95rem; }
 .status .spent { display: none; }
+.status-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.status .error { grid-column: 1 / -1; margin: 0; }
+/* With the button beside it, the second line would become two. */
+@media (max-width: 30rem) {
+  #status { row-gap: 0.35rem; }
+  #status .status-text { display: contents; }
+  #status-side { grid-area: 2 / 1 / 3 / 3; min-height: 1.35em; }
+}
 .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--rule); overflow: hidden; }
 .bar i {
   display: block; height: 100%; border-radius: 3px; background: var(--accent); transform-origin: left;
@@ -489,10 +509,11 @@ details p { margin-top: 0.5rem; }
 }
 
 /* ---------- Lesson ---------- */
-[data-view="lesson"] .controls { display: none; }
+[data-view="lesson"] .controls :is(#play, #next-error, #flip) { display: none; }
 /* The bar would give the answer away. */
 [data-view="lesson"] .eval { visibility: hidden; }
-[data-view="lesson"] .caption { height: auto; min-height: 1.9rem; }
+#lesson-voice { display: flex; align-items: center; gap: 0.4rem; }
+#lesson-voice svg { width: 1.2rem; height: 1.2rem; }
 .lesson .detail { gap: 0.8rem; }
 .lesson h2 { outline: none; }
 .lines { display: grid; gap: 0.3rem; }
@@ -536,7 +557,7 @@ details p { margin-top: 0.5rem; }
 /* With room in the top bar, the caption goes there and the board gets its line. */
 @media (min-width: 75rem) {
   .app { --around: 10rem; }
-  [data-view="review"] .caption {
+  :is([data-view="review"], [data-view="lesson"]) .caption {
     position: absolute; top: 0; left: 11.5rem; right: 19.2rem; height: 3rem; padding: 0; line-height: 3rem; text-align: center;
   }
 }

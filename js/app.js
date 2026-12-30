@@ -11,6 +11,7 @@ import { estimator, reviewClock, timeLeft } from './eta.js';
 import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
 import { soundFor, sounds } from './sound.js';
 import { voice, VOICES } from './voice.js';
+import { fastForward } from './forward.js';
 import { SUPABASE } from './config.js';
 import { el } from './dom.js';
 import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
@@ -19,11 +20,13 @@ import { gameFrom, reviewQueue } from './queue.js';
 import { latestGame } from './latest.js';
 import { learning, PASTE } from './learn.js';
 import { lessons } from './lesson.js';
+import { deeperThan, merged } from './rescore.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const DOWNLOAD_MB = 95;
+const GLIDE = 220; // milliseconds
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** Labels that get a mark in the move list, the squares and the graph. */
 const stands = (label) => isError(label) || label === 'brilliant' || label === 'great';
@@ -43,10 +46,11 @@ const state = {
   status: 'idle', // starting, download, draft, refine, deeper, done, stopped
   fresh: [], // positions checked again since the draft
   draftLabels: [],
-  auto: null, // what moves the board by itself: replay, tour, play or null
+  auto: null, // what moves the board by itself: replay, tour, play, forward or null
   pgn: '',
   depth: DEPTH.none, // how far this review was asked to go, see DEPTH
   mine: false, // opened from "My games"
+  before: null, // the finished review that is being made again with a deeper setting, see rescore
 };
 let board = null;
 
@@ -272,6 +276,7 @@ function showSetup() {
 }
 $('new-game').addEventListener('click', showSetup);
 $('stop').addEventListener('click', () => {
+  if (state.before) return putBack();
   if (!draftReady()) return showSetup();
   // The draft is already a usable review, so stopping keeps it.
   state.run?.abort();
@@ -293,15 +298,16 @@ const openings = () => loadOpenings(new URL('../data/openings.json', import.meta
 
 /** Clear the desk for a game. What is known about it already comes in `known`. */
 function lay(game, known) {
+  setAuto(null); // Whatever was moving belongs to the game before.
   Object.assign(state, {
     game, run: null, evals: new Array(game.plies.length + 1).fill(null), moves: [], accuracy: null,
-    opening: null, at: 0, line: null, trial: null, book: null, fresh: [], draftLabels: [], mine: false, ...known,
+    opening: null, at: 0, line: null, trial: null, book: null, fresh: [], draftLabels: [], mine: false, before: null, ...known,
   });
   lookout?.close();
   lookout = openLookout();
   heard = null;
   keeping = null;
-  $('save-again').hidden = true;
+  $('save-again').hidden = $('deeper').hidden = $('deeper-error').hidden = true;
   setView('review');
   buildMoves();
   buildSquares();
@@ -310,17 +316,26 @@ function lay(game, known) {
 async function start(game, presetName, pgn) {
   latest.close();
   queue.pause(); // This one has someone waiting for it.
-  const preset = PRESETS[presetName];
   const run = new AbortController();
   lay(game, { run, pgn, depth: DEPTH[presetName], status: 'starting' });
   keep(DEPTH.none);
-  $('stop').textContent = 'Stop';
+  getGoing('Stop');
+  setAuto(calm.matches ? null : 'replay');
+  render();
+  await work(run, presetName);
+}
+
+function getGoing(stop) {
+  $('stop').textContent = stop;
   $('stop').classList.remove('spent');
   stayAwake(true);
   setStatus('Starting the engine', '', 0);
-  setAuto(calm.matches ? null : 'replay');
-  render();
+}
 
+/** Have the engine review the game on the screen, start to finish. */
+async function work(run, presetName) {
+  const preset = PRESETS[presetName];
+  const { game } = state;
   let set = null;
   let early = null;
   const clock = reviewClock(preset, eventful);
@@ -336,7 +351,7 @@ async function start(game, presetName, pgn) {
       onDownload: (part) => {
         if (state.run !== run) return;
         // The small engine drafts the review while the big one is on its way.
-        if (!early && part < 0.9) early = earlyDraft(game, book, run);
+        if (!early && !state.before && part < 0.9) early = earlyDraft(game, book, run);
         download.add(part, 1 - part);
         const first = state.status !== 'download';
         state.status = 'download';
@@ -362,6 +377,7 @@ async function start(game, presetName, pgn) {
   } catch (err) {
     if (run.signal.aborted || state.run !== run) return;
     console.error(err);
+    if (state.before) return putBack(err.message || 'The analysis stopped unexpectedly.');
     showSetup();
     showError(err.message || 'The analysis stopped unexpectedly. Try again.');
   } finally {
@@ -396,6 +412,47 @@ function earlyDraft(game, book, run) {
   return early;
 }
 
+/** How far the review on the screen really went. */
+const depthNow = () => (state.status === 'stopped' ? DEPTH.early : state.depth);
+
+/**
+ * Review the game on the screen again with a deeper setting. The finished review stays
+ * until there is something better, see take(), and comes back if this doesn't get to the end.
+ */
+async function rescore(presetName) {
+  if (running() || !deeperThan(depthNow()).includes(presetName)) return;
+  queue.pause();
+  const run = new AbortController();
+  const { evals, moves, accuracy, fresh, draftLabels, depth, status } = state;
+  Object.assign(state, {
+    before: { evals, moves, accuracy, fresh, draftLabels, depth, status, keeping },
+    run, depth: DEPTH[presetName], status: 'starting', draftLabels: moves.map((m) => m.label),
+  });
+  keeping = null; // What becomes of the earlier review is noted there, but no longer shown.
+  $('save-again').hidden = $('deeper').hidden = $('deeper-error').hidden = true;
+  getGoing('Cancel');
+  $('stop').focus({ preventScroll: true }); // The button that was just used is gone.
+  announce(`Reviewing again at the ${DEPTH_NAME[state.depth]} setting. Your earlier review stays until there is something better.`);
+  render();
+  await work(run, presetName);
+}
+/** Go back to the finished review, exactly as it was. `problem` says why, unless someone asked for it. */
+function putBack(problem = null) {
+  const { keeping: kept, ...review } = state.before;
+  const focused = document.activeElement === $('stop');
+  state.run.abort();
+  Object.assign(state, review);
+  keeping = kept;
+  finish(review.status);
+  document.title = matchTitle();
+  if (focused) $('deeper').focus({ preventScroll: true });
+  announce(problem ? '' : 'Your earlier review is back.');
+  $('deeper-error').textContent = problem ? `${problem} Your earlier review is still here.` : '';
+  $('deeper-error').hidden = !problem;
+  keepShown(); // Someone may have signed in meanwhile.
+  render();
+}
+
 /** Roughly how many positions will get the deeper look: both sides of every move that shifted the score. */
 function eventful() {
   const { evals, moves } = state;
@@ -412,10 +469,14 @@ function eventful() {
 /** One progress report from the engine. */
 function take(update, clock, early) {
   const { phase, done, total } = update;
-  // Until the new draft reaches a move, keep what the early one said about it.
-  state.evals = early ? update.evals.map((e, i) => e ?? early.evals[i]) : update.evals;
-  state.moves = early ? update.moves.map((m, i) => m ?? early.moves[i]) : update.moves;
-  state.accuracy = update.accuracy ?? early?.accuracy ?? null;
+  const { before } = state;
+  if (before) Object.assign(state, merged(state.game, before, update.evals, state.book?.has));
+  else {
+    // Until the new draft reaches a move, keep what the early one said about it.
+    state.evals = early ? update.evals.map((e, i) => e ?? early.evals[i]) : update.evals;
+    state.moves = early ? update.moves.map((m, i) => m ?? early.moves[i]) : update.moves;
+    state.accuracy = update.accuracy ?? early?.accuracy ?? null;
+  }
   clock.add(update);
   const wasReady = state.draftLabels.length > 0;
   const part = update.progress ?? (phase === 'scan' ? (done / total) * 0.6 : phase === 'done' ? 1 : null);
@@ -423,7 +484,7 @@ function take(update, clock, early) {
   if (phase === 'draft') {
     state.status = 'draft';
     state.draftEvals = [...update.evals];
-    setStatus(early ? 'Checking the draft' : 'First look at every move', `${done} of ${total}`, part);
+    setStatus(before ? 'Looking deeper' : early ? 'Checking the draft' : 'First look at every move', `${done} of ${total}`, part);
   } else if (phase === 'done') {
     finish('done');
     keep(state.depth);
@@ -431,6 +492,7 @@ function take(update, clock, early) {
     state.status = phase === 'recheck' ? 'deeper' : 'refine';
     state.fresh = update.evals.map((e, i) =>
       Boolean(e) && (phase === 'recheck' || !e.lines?.length || e !== state.draftEvals?.[i]));
+    if (before) state.fresh = state.evals.map((e, i) => Boolean(before.fresh[i]) || e !== before.evals[i]);
     setStatus(
       phase === 'recheck' ? 'Last look at key moments' : 'Second look, deeper',
       withTime(`${done} of ${total}`, clock), part,
@@ -462,7 +524,7 @@ function renderSoon() {
 }
 
 function finish(status) {
-  state.run = null;
+  state.run = state.before = null;
   state.status = status;
   if (state.auto === 'replay' || state.auto === 'tour') setAuto(null);
   stayAwake(false);
@@ -479,9 +541,25 @@ function finish(status) {
 function showOutcome() {
   const stopped = state.status === 'stopped';
   const about = stopped ? 'Parts of this are still a draft' : [resultText(state.game), lengthText(state.game)].filter(Boolean).join(', ');
-  setStatus(stopped ? 'Finished early' : 'Review ready', [about, KEEPING[keeping?.status]].filter(Boolean).join('. '), 1);
+  setStatus(stopped ? 'Finished early' : `${DEPTH_NAME[state.depth]} review ready`, [about, KEEPING[keeping?.status]].filter(Boolean).join('. '), 1);
   $('save-again').hidden = keeping?.status !== 'failed';
+  $('deeper').hidden = !deeperThan(depthNow()).length;
 }
+
+/** The deeper settings, in the words they have in the form. */
+function buildDeeperMenu() {
+  $('deeper-choices').replaceChildren(...deeperThan(depthNow()).map((name) => {
+    const { nextElementSibling: about } = $('form').querySelector(`[name="preset"][value="${name}"]`);
+    return el('button', {
+      type: 'button', class: 'choice',
+      onclick() {
+        $('deeper-menu').hidePopover();
+        rescore(name);
+      },
+    }, ...about.cloneNode(true).childNodes);
+  }));
+}
+$('deeper-menu').addEventListener('beforetoggle', (event) => event.newState === 'open' && buildDeeperMenu());
 
 const matchTitle = () => `${playerName('w')} vs ${playerName('b')}`;
 /** Book moves are settled by the openings list, so they get no second check to wait for. */
@@ -528,15 +606,22 @@ document.addEventListener('visibilitychange', () => {
 // replay: plays the game while the first look is running
 // tour:   walks through the key moments while the engine looks deeper
 // play:   the Play button
+// forward: runs ahead to the next mistake
 
 let ticking = 0;
 let toured = -1;
+let forward = null; // { goal, stop, finish } while running ahead
 
 function setAuto(mode) {
   clearTimeout(ticking);
+  if (forward) {
+    forward.stop();
+    forward = null;
+    glide();
+  }
   state.auto = mode;
   if (mode === 'tour') toured = -1;
-  if (mode) ticking = setTimeout(tick, mode === 'tour' ? 1200 : 700);
+  if (mode && mode !== 'forward') ticking = setTimeout(tick, mode === 'tour' ? 1200 : 700);
   $('play').setAttribute('aria-label', mode ? 'Pause' : 'Play through the game');
   $('play').title = mode ? 'Pause (p)' : 'Play through the game (p)';
   $('play').querySelector('use').setAttribute('href', mode ? '#i-pause' : '#i-play');
@@ -587,6 +672,20 @@ function show(at) {
   state.at = at;
   render();
 }
+/** Run through the moves from `from` and stop at `goal`, whatever the labels say by then. */
+function forwardTo(goal, from) {
+  state.line = state.trial = null;
+  setAuto('forward');
+  forward = { goal, ...fastForward(from, goal, {
+    show,
+    done() {
+      painted = []; // Told afresh, also when the run came back to the mistake it started from.
+      byHand(() => {});
+    },
+  }) };
+  glide(forward.pace);
+  show(from);
+}
 
 // ---------- Moving around ----------
 
@@ -599,12 +698,14 @@ function byHand(change) {
   $('detail').setAttribute('aria-live', 'off');
 }
 function goTo(at) {
+  if (inLesson()) return lesson.goTo(at);
   byHand(() => {
     state.line = state.trial = null;
     state.at = Math.max(0, Math.min(state.game.plies.length, at));
   });
 }
 function step(by) {
+  if (inLesson()) return lesson.step(by);
   if (!state.line && state.trial) {
     const { game, at } = state.trial;
     if (at + by <= game.from) return goTo(game.from);
@@ -616,7 +717,9 @@ function step(by) {
   byHand(() => (state.line.at = Math.min(state.line.moves.length, next)));
 }
 function openLine(line, at) {
-  byHand(() => (state.line = { ...line, at }));
+  // During a run the panel still explains the move it started from, and so do its lines.
+  const from = forward ? painted[1] : state.at;
+  byHand(() => Object.assign(state, { at: from, line: { ...line, at } }));
   // The buttons were just redrawn, so put keyboard focus back.
   $('detail').querySelector('[aria-current]')?.focus({ preventScroll: true });
 }
@@ -626,10 +729,13 @@ function leaveLine() {
 /** One step out: from an engine line, or from the moves being tried, back to where it started. */
 const leave = () => (state.line ? leaveLine() : byHand(() => (state.trial = null)));
 function nextError() {
+  if (forward) return forward.finish(); // Asked twice: no more waiting.
   const n = state.game.plies.length;
   for (let k = 0; k < n; k++) {
     const i = (state.at + k) % n;
-    if (isError(state.moves[i]?.label)) return goTo(i + 1);
+    if (!isError(state.moves[i]?.label)) continue;
+    // With none left ahead, it starts over from the beginning of the game.
+    return calm.matches ? goTo(i + 1) : forwardTo(i + 1, i < state.at ? 0 : state.at);
   }
 }
 function flip() {
@@ -654,18 +760,27 @@ $('last').addEventListener('click', () => goTo(Infinity));
 $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
-  if (inLesson()) return promoting && event.key === 'Escape' && cancelPromotion();
+  if (inLesson()) return lessonKey(event);
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
   if (document.querySelector('.menu:popover-open')) return; // A menu needs the arrow keys and Escape itself.
   if (promoting) return event.key === 'Escape' && cancelPromotion();
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
-    f: flip, m: nextError, p: togglePlay, Escape: () => (state.line || state.trial) && leave(),
+    f: flip, m: nextError, p: togglePlay, Escape: () => (state.line || state.trial || forward) && leave(),
   }[event.key];
   if (!action) return;
   event.preventDefault();
   action();
 });
+
+function lessonKey(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('.menu:popover-open')) return;
+  if (promoting) return event.key === 'Escape' && cancelPromotion();
+  const action = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity) }[event.key];
+  if (!action) return;
+  event.preventDefault();
+  action();
+}
 
 // ---------- Trying other moves ----------
 
@@ -789,11 +904,18 @@ function moved(orig, dest) {
 
 // ---------- Sound and voice ----------
 
+const APART = 130; // Least milliseconds between two moves that sound while running ahead.
 let heard = null; // the moves on the board when it last made a sound
-/** Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it sounds like. */
-function hear({ moves, last }) {
+let knocked = -Infinity; // when that was
+/**
+ * Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it
+ * sounds like. `passing`: only on the way to another move, so it may be left out.
+ */
+function hear({ moves, last, passing = forward && state.at !== forward.goal }) {
   const now = moves.join(' ');
-  if (heard !== null && heard !== now && moves.length) {
+  const skipped = passing && performance.now() - knocked < APART;
+  if (heard !== null && heard !== now && moves.length && !skipped) {
+    knocked = performance.now();
     sounds.play(heard.slice(0, heard.lastIndexOf(' ')) === now ? 'move' : soundFor(last));
   }
   heard = now;
@@ -838,7 +960,7 @@ function narrate(here, shown) {
   if (state.line) return; // Looking at a line doesn't change what is explained.
   const i = shown.at - 1;
   const settled = !state.trial || shown.evals[i + 1]?.pass >= 2;
-  const key = i >= 0 && state.auto !== 'replay' ? here.moves.join(' ') : null;
+  const key = i >= 0 && state.auto !== 'replay' && !forward ? here.moves.join(' ') : null;
   if (key === said) return;
   if (key === null) return hush();
   if (!shown.moves[i] || !settled) {
@@ -862,12 +984,17 @@ function chooseVoice(id) {
   said = null; // Read the move on the board straight away, as a sample.
   showVoice();
   if (document.body.dataset.view === 'review') render();
+  if (inLesson() && id !== 'off') lesson.read();
 }
 let voiceNews = null;
 function showVoice() {
   const on = voice.kind !== 'off';
   $('voice').classList.toggle('on', on);
   $('voice').title = on ? 'Moves are read aloud' : 'Read moves aloud';
+  // In a lesson, one button offers to read it and later reads it again.
+  if (on) $('lesson-voice').removeAttribute('popovertarget');
+  else $('lesson-voice').setAttribute('popovertarget', 'voice-menu');
+  $('lesson-voice').querySelector('span').textContent = on ? 'Read again' : 'Read aloud';
   for (const input of $('voice-choices').querySelectorAll('input')) input.checked = input.value === voice.kind;
   const { status, part, message } = voiceNews ?? {};
   const loading = on && status === 'loading';
@@ -879,23 +1006,32 @@ voice.onState((news) => {
   showVoice();
 });
 
+$('lesson-voice').addEventListener('click', () => voice.kind !== 'off' && lesson.read());
+
 // ---------- Menus ----------
 
-/** Open a menu under its button, inside the window. */
+/** Open a menu by the button that was pressed for it, inside the window. Low on the screen, it goes above the button. */
 function placeMenu(name) {
+  let opener = $(name);
+  for (const button of document.querySelectorAll(`[popovertarget="${name}-menu"]`)) {
+    button.addEventListener('click', () => (opener = button));
+  }
   $(`${name}-menu`).addEventListener('beforetoggle', (event) => {
     if (event.newState !== 'open') return;
-    const box = $(name).getBoundingClientRect();
+    const box = opener.getBoundingClientRect();
     const room = document.documentElement.clientWidth;
     const width = Math.min(352, room - 16);
+    const above = box.top > innerHeight * 0.55;
     Object.assign($(`${name}-menu`).style, {
-      width: `${width}px`, top: `${box.bottom + 6}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+      width: `${width}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+      top: above ? 'auto' : `${box.bottom + 6}px`, bottom: above ? `${innerHeight - box.top + 6}px` : 'auto',
     });
   });
 }
 placeMenu('voice');
 placeMenu('pieces');
 placeMenu('account');
+placeMenu('deeper');
 
 // The pictures are in css/pieces.css. The first set is the default, also in index.html.
 const PIECE_SETS = [['merida', 'Merida'], ['celtic', 'Celtic'], ['fantasy', 'Fantasy']];
@@ -954,7 +1090,9 @@ const latest = latestGame({
     $('form').requestSubmit();
   },
 });
-const learn = learning({ history, queue, openings, onGames: () => loadGames(false), onLesson: openLesson });
+const learn = learning({
+  history, queue, openings, onGames: () => loadGames(false), onNames: () => listed.length && showGames(moreGames), onLesson: openLesson,
+});
 
 /** What a lesson may do with the board and the names beside it. */
 const lesson = lessons({
@@ -966,8 +1104,19 @@ const lesson = lessons({
     movesRow: (...about) => movesRow(...about),
     players: (game, flipped, fen) => renderPlayers(game, flipped, fen),
     caption: (text) => ($('caption').textContent = text),
-    sound: (ply) => sounds.play(soundFor(ply)),
+    hear: (here) => hear(here),
+    glide: (pace) => glide(pace),
+    calm: () => calm.matches,
+    steps({ back, on }) {
+      $('first').disabled = $('prev').disabled = !back;
+      $('next').disabled = $('last').disabled = !on;
+    },
+    say: (text) => voice.kind !== 'off' && say(text),
+    hush: () => hush(),
     clear() {
+      heard = null;
+      hush();
+      this.steps({ back: false, on: false });
       layBoard({ fen: START, flipped: false });
       renderPlayers(null, false);
       $('caption').textContent = '';
@@ -1068,7 +1217,7 @@ async function signIn(provider) {
     pgn: $('pgn').value, which: $('which').value, preset: new FormData($('form')).get('preset'),
     white: RATING.w.value, black: RATING.b.value, site: $('rating-site').value,
   };
-  const row = reviewed ? { ...await rowFor(state.pgn, state.game), ...packed(state.status === 'stopped' ? DEPTH.early : state.depth) } : null;
+  const row = reviewed ? { ...await rowFor(state.pgn, state.game), ...packed(depthNow()) } : null;
   // A file with thousands of games can be too big to put aside. Then only the chosen one is.
   for (const aside of [{ form, row }, { form: { ...form, pgn: chosenText(), which: '' }, row }]) {
     try {
@@ -1137,7 +1286,7 @@ async function keep(depth) {
 /** Save a finished review that was made as a guest. */
 function keepShown() {
   if (document.body.dataset.view !== 'review' || running() || !draftReady() || state.mine || keeping) return;
-  keep(state.status === 'stopped' ? DEPTH.early : state.depth);
+  keep(depthNow());
 }
 $('save-again').addEventListener('click', () => keep(keeping.depth));
 
@@ -1233,7 +1382,7 @@ function choosing(on) {
 }
 /** A game in the list while choosing: all of it is the checkbox. */
 function pickItem(row) {
-  return el('li', {}, el('label', { class: 'open pick' },
+  return el('li', { 'data-outcome': learn.outcome(row) ?? undefined }, el('label', { class: 'open pick' },
     el('input', {
       type: 'checkbox', checked: picked.has(row.id),
       onchange(event) {
@@ -1249,18 +1398,20 @@ function dayText(date) {
   return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
 }
 const gameNames = (row) => `${row.white ?? 'White'} vs ${row.black ?? 'Black'}`;
+const OUTCOME = { won: 'You won', lost: 'You lost' };
 function gameText(row) {
   const { accuracy } = row;
+  const result = OUTCOME[learn.outcome(row)] ?? resultText({ result: row.result });
   const percent = (n) => (typeof n === 'number' ? n.toFixed(1) : 'n/a');
   return [
     el('b', {}, gameNames(row)),
-    el('span', {}, [resultText({ result: row.result }), dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
+    el('span', {}, [result, dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
     el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', ')),
   ];
 }
 function gameItem(row) {
   const names = gameNames(row);
-  return el('li', {},
+  return el('li', { 'data-outcome': learn.outcome(row) ?? undefined },
     el('button', { type: 'button', class: 'open', onclick: (event) => openGame(row.id, event.currentTarget) }, ...gameText(row)),
     twice(icon('#i-bin'), 'Delete?', { class: 'delete', 'aria-label': `Delete ${names}`, title: 'Delete this game' }, async () => {
       await history().remove(row.id);
@@ -1346,7 +1497,7 @@ function buildBoard() {
     premovable: { enabled: false },
     // Whoever reaches for a piece wants the board to hold still.
     events: { select: () => state.auto && byHand(() => {}) },
-    animation: { enabled: !calm.matches, duration: 220 },
+    animation: { enabled: !calm.matches, duration: GLIDE },
     drawable: {
       enabled: false, visible: true,
       brushes: { better: { key: 'better', color: '#1f7a45', opacity: 1, lineWidth: 11 } },
@@ -1354,6 +1505,8 @@ function buildBoard() {
   });
   calm.addEventListener('change', () => board.set({ animation: { enabled: !calm.matches } }));
 }
+/** How long a piece takes to its square. Moves that follow each other quickly leave it less time. */
+const glide = (pace = GLIDE) => board.set({ animation: { enabled: !calm.matches, duration: Math.min(GLIDE, pace) } });
 
 /**
  * An arrow for the better move. The board's own arrows are always straight, so
@@ -1396,7 +1549,7 @@ function renderBoard({ fen, last }, { game, at, moves }) {
       lastMove: last ? [last.uci.slice(0, 2), last.uci.slice(2, 4)] : undefined,
     });
   }
-  const ply = state.line ? null : game.plies[at - 1];
+  const ply = state.line || forward ? null : game.plies[at - 1]; // Marks would only flash by while running ahead.
   const move = ply ? moves[at - 1] : null;
   const { line } = state;
   // Its first move is the better one. The rest only show where that leads.
@@ -1537,6 +1690,7 @@ function overviewText() {
   const worth = errors
     ? `${plural(errors, 'move')} worth a look.`
     : 'No inaccuracies, missed chances, mistakes or blunders by either side.';
+  if (state.before) return `Reviewing this game again at the ${DEPTH_NAME[state.depth]} setting. Labels and accuracy can still change as the engine looks deeper.`;
   switch (state.status) {
     case 'starting': return 'Key moments show up here as the engine finds them.';
     case 'download': return draftReady()
@@ -1555,6 +1709,8 @@ function renderDetail(here, shown) {
   const { line, trial } = state;
   const { game, at, evals, moves } = shown;
   const box = $('detail');
+  // It would flicker while running ahead. Only what isn't about the game itself has to go.
+  if (forward && (painted[0] === 'move' || painted[0] === 'overview')) return;
   const overview = !line && !trial && (at === 0 || state.auto === 'replay');
   const i = at - 1;
   let shows;
@@ -1801,7 +1957,7 @@ function renderSummary() {
   if (box.dataset.shows === text && box.game === state.game) return;
   box.dataset.shows = text;
   box.game = state.game;
-  const draft = running();
+  const draft = running() && !state.before;
   box.classList.toggle('draft', draft);
   const cell = (n) => el('td', { class: n ? undefined : 'none' }, String(n));
   box.replaceChildren(
@@ -1826,6 +1982,7 @@ function renderCaption() {
     : state.trial ? 'Trying your own moves'
     : state.auto === 'replay' ? 'Playing through your game. Take over any time.'
       : state.auto === 'tour' ? 'Showing the key moments. Take over any time.'
+      : forward ? 'On to the next mistake.'
         : state.opening ? `${state.opening.eco} ${state.opening.name}` : '';
   if ($('caption').textContent !== text) $('caption').textContent = text;
 }
