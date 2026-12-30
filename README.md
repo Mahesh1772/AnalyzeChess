@@ -15,6 +15,16 @@ Then open http://localhost:8000. Opening `index.html` directly from the folder d
 
 To put it online, upload the folder to any static host, such as GitHub Pages. There is no build step.
 
+## While reviewing
+
+- **Try your own moves**: move any piece, at any point in the game or in an engine line. The bar, the label and the
+  explanation follow your move, next to what happened in the game. Escape goes back.
+- **The bar beside the board** shows who is better. The orange mark is where it stood one move earlier.
+- **Pieces**: Merida, Celtic or Fantasy, from the pawn button.
+- **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
+- **Voice** reads each explanation aloud. It is off until you choose one from the speech button: the device's own
+  voice, or a more natural one that is downloaded once (21 MB). Both run on your device.
+
 ## How a review works
 
 1. `js/pgn.js` reads the PGN and lists every position.
@@ -23,7 +33,9 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
    four times the effort wherever the score moved.
 3. `js/score.js` turns engine scores into winning chances. The chances a move gave away decide its label and the accuracy.
 4. `js/tactics.js` checks whether a piece was really sacrificed, and whether a move was an obvious one.
-5. `js/explain.js` writes the reasons, using only what the engine's lines show (mates, material won or lost).
+5. `js/ideas.js` finds the point of a move in one line, and `js/explain.js` adds the reasons. Stockfish gives scores and
+   lines but no words, so these come from the board and the engine's lines. Nothing is said that can't be checked there.
+6. `js/explore.js` runs one more small engine for the moves you try yourself.
 
 ### Labels
 
@@ -75,6 +87,14 @@ extra headers, which hosts like GitHub Pages can't send, so `sw.js` adds them. T
 this. Where it isn't possible, Maximum falls back to two single-threaded engines, at about half the speed. With several
 threads, repeated reviews of the same game can differ very slightly.
 
+### The natural voice
+
+[Kitten TTS 2 Nano](https://huggingface.co/KittenML/kitten-tts-2-nano), run by `js/voice-worker.js` away from the page.
+The model comes from Hugging Face and its runtime from jsDelivr, both checked against known fingerprints and kept by the
+browser. It makes speech four to five times faster than it is spoken on a laptop processor (i7-1255U). Kokoro only just
+keeps up with speech there, and the smallest Qwen3-TTS is a download of about 2 GB, so neither is used. The device's
+voice fills in while it loads, or if it can't be downloaded. Voices that send the text to a server are never used.
+
 ## Tests
 
 ```
@@ -85,7 +105,6 @@ This needs Node.js, but has nothing to install. `test/review.test.js` runs the r
 
 ## Not included yet
 
-- Trying your own moves on the board
 - The "Tricky" label
 - Importing games by username
 - Chess960 and other variants
@@ -95,6 +114,11 @@ This needs Node.js, but has nothing to install. `test/review.test.js` runs the r
 GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
 
 - [Stockfish](https://stockfishchess.org), through [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2, GPL-3.0
-- [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board and pieces, GPL-3.0
+- [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board, GPL-3.0
+- Pieces: Merida by Armando Hernandez Marroquin, GPL-2.0 or later, and Celtic and Fantasy by
+  [Maurizio Monge](https://github.com/maurimo/chess-art), MIT
 - [chess.js](https://github.com/jhlywa/chess.js) 1.4.0, BSD-2-Clause
+- [Kitten TTS 2 Nano](https://github.com/KittenML/KittenTTS), the natural voice, Apache-2.0
+- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, which runs it, MIT
+- [phonemizer.js](https://github.com/xenova/phonemizer.js), with eSpeak NG inside, Apache-2.0 and GPL-3.0
 - [Lichess openings list](https://github.com/lichess-org/chess-openings), CC0

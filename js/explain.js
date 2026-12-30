@@ -1,6 +1,8 @@
 // Plain-English reasons for each label. Every claim here is read off the
-// engine's own lines (mates, material won or lost), never guessed.
+// engine's own lines (mates, material won or lost), never guessed. What a move
+// does on the board is worked out in ideas.js.
 import { Chess } from '../vendor/chess.js/chess.js';
+import { ideaOf, purposeOf } from './ideas.js';
 import { VALUE } from './tactics.js';
 import { formatScore, isError, mateFor, winFor } from './score.js';
 
@@ -116,7 +118,8 @@ export function describeChange(before, after) {
 const sanOf = (fen, uci) => (uci ? playLine(fen, [uci])[0]?.san : null);
 
 /**
- * @returns {{ reasons: string[], better: object[]|null, reply: object[] }}
+ * @returns {{ idea: string|null, reasons: string[], better: object[]|null, reply: object[] }}
+ *   `idea` is one sentence on what the move does, to be read just before the reasons.
  *   `better` is the engine's line instead of the move, `reply` what follows the move.
  */
 export function explain({ game, evals, moves, index }) {
@@ -131,6 +134,7 @@ export function explain({ game, evals, moves, index }) {
   const reply = playLine(ply.fenAfter, after.lines[0]?.pv ?? []);
   const bestSan = bestLine[0]?.san;
   const better = before.best && before.best !== ply.uci ? bestLine : null;
+  const idea = ideaOf({ game, evals, moves, index });
   const reasons = [];
   const say = (text) => reasons.push(text);
   const previous = index > 0 ? moves[index - 1] : null;
@@ -144,7 +148,11 @@ export function explain({ game, evals, moves, index }) {
   } else if (move.label === 'forced') {
     say('The only legal move.');
   } else if (move.label === 'brilliant') {
-    say(`A sound sacrifice. ${SIDE[foe]} can win a ${NAME[move.offered]}, yet the position is ${describeScore(after.score)}.`);
+    if (mateFor(after.score) === me) {
+      say(`A sound sacrifice: taking the ${NAME[move.offered]} does not save ${SIDE[foe]}.`);
+    } else {
+      say(`A sound sacrifice. ${SIDE[foe]} can win a ${NAME[move.offered]}, yet the position is ${describeScore(after.score)}.`);
+    }
     if (move.best === ply.uci && second) sayRunnerUp();
   } else if (move.label === 'great') {
     sayRunnerUp();
@@ -173,13 +181,26 @@ export function explain({ game, evals, moves, index }) {
     if (foeSlipped) say(`${SIDE[foe]}'s previous move was a ${previous.label}, so this was the chance to punish it.`);
     say(describeChange(before.score, after.score));
   }
-  return { reasons, better, reply };
+  return { idea, reasons, better, reply };
 
   function sayRunnerUp() {
     const san = sanOf(ply.fenBefore, second.pv[0]);
     // Only "the only good move" if everything else gives up any advantage.
     const lead = winFor(second.score, me) <= 55 ? 'The only good move here.' : 'The strongest move by a clear margin.';
     say(`${lead} After the next best, ${san}, the position is ${describeScore(second.score)}.`);
+  }
+
+  /** What the better move does, unless the move played does the same. */
+  function betterBecause() {
+    // Both take the same piece, or both only answer the check: nothing to tell them apart by.
+    if (!top || (ply.captured && bestLine[0]?.to === ply.to)) return null;
+    const purpose = (uci, line, score) =>
+      purposeOf({ fen: ply.fenBefore, uci, line, score, earlier: game.plies.slice(0, index) });
+    const best = purpose(top.pv[0], top.pv.slice(1), top.score);
+    if (!best || best.kind === 'leavesCheck') return null;
+    if (best.noun && idea?.toLowerCase().includes(best.noun.toLowerCase())) return null;
+    if (best.does === purpose(ply.uci, after.lines[0]?.pv ?? [], after.score)?.does) return null;
+    return best.does.replace(/^castles and /, '');
   }
 
   function explainError() {
@@ -207,10 +228,10 @@ export function explain({ game, evals, moves, index }) {
       say(`It lets ${SIDE[foe]} come out ahead by promoting a pawn, starting with ${reply[0]?.san}.`);
     } else if (comparable && best.points >= 2 && !best.promotes) {
       say(`It misses ${bestSan}, which wins ${trade(best.won, best.lost)}.`);
-    } else if (reply[0]) {
-      say(`${bestSan} was better. ${SIDE[foe]}'s strongest answer now is ${reply[0].san}.`);
     } else {
-      say(`${bestSan} was better.`);
+      const purpose = betterBecause();
+      say(purpose ? `${bestSan} was better: it ${purpose}.` : `${bestSan} was better.`);
+      if (reply[0]) say(`${SIDE[foe]}'s strongest answer now is ${reply[0].san}.`);
     }
   }
 }

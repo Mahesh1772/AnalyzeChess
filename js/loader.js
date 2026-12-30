@@ -126,8 +126,8 @@ export async function startedOnly(engines, options) {
   return working;
 }
 
-/** Start a set of engines. Call `close()` on the result when finished. */
-export async function startEngines(kind, { onDownload = () => {}, signal } = {}) {
+/** Start a set of engines, by default as many as suit the device. Call `close()` on the result when finished. */
+export async function startEngines(kind, { onDownload = () => {}, signal, copies } = {}) {
   let script = here('../vendor/stockfish/stockfish-19-lite-single.js');
   let wasm = here('../vendor/stockfish/stockfish-19-lite-single.wasm');
   let release = () => {};
@@ -139,7 +139,7 @@ export async function startEngines(kind, { onDownload = () => {}, signal } = {})
     wasm = URL.createObjectURL(blob);
     release = () => URL.revokeObjectURL(wasm);
   }
-  let engines = Array.from({ length: plan.copies }, () => new Engine(workerTransport(script, wasm)));
+  let engines = Array.from({ length: copies ?? plan.copies }, () => new Engine(workerTransport(script, wasm)));
   const close = () => {
     engines.forEach((e) => e.close());
     release();

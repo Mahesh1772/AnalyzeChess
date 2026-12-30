@@ -1,6 +1,6 @@
 import { Chessground } from '../vendor/chessground/chessground.min.js';
 import { parseGame, PgnError, readHeaders, siteOf, splitGames, withRatings } from './pgn.js';
-import { PRESETS, review } from './review.js';
+import { judge, PRESETS, review } from './review.js';
 import { formatScore, isError, LABELS, winPercent } from './score.js';
 import { explain } from './explain.js';
 import { loadOpenings } from './openings.js';
@@ -8,6 +8,9 @@ import { startEngines } from './loader.js';
 import { askForThreads } from './threads.js';
 import { phrase, tile, tileMarkup, title } from './labels.js';
 import { estimator, reviewClock, timeLeft } from './eta.js';
+import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
+import { soundFor, sounds } from './sound.js';
+import { voice, VOICES } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -16,15 +19,6 @@ const DOWNLOAD_MB = 95;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** Labels that get a mark in the move list, the squares and the graph. */
 const stands = (label) => isError(label) || label === 'brilliant' || label === 'great';
-const SAMPLE = `[Event "Paris Opera"]
-[Date "1858.??.??"]
-[White "Paul Morphy"]
-[Black "Duke Karl / Count Isouard"]
-[Result "1-0"]
-
-1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7
-8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7
-14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0`;
 
 /** Small DOM helper. Text always goes in as text, never as HTML. */
 function el(tag, props = {}, ...children) {
@@ -45,7 +39,9 @@ const state = {
   accuracy: null,
   opening: null,
   at: 0, // how many moves have been played on the board
-  line: null, // { moves, at, base, title } while looking at an engine line
+  line: null, // { moves, at, base, before, score, title } while looking at an engine line
+  trial: null, // { game, at } while trying other moves: the game as it would have gone, see branchOf
+  book: null,
   flipped: false,
   run: null,
   status: 'idle', // starting, download, draft, refine, deeper, done, stopped
@@ -91,11 +87,13 @@ function preview() {
   if (game) fillRatings(game);
   else if (!$('pgn').value.trim()) clearRatings();
   const last = game?.plies.at(-1);
+  if (board.state.orientation === 'white') board.cancelMove(); // Same as in renderBoard.
   board.set({
-    fen: last?.fenAfter ?? START, orientation: 'white', lastMove: last ? [last.from, last.to] : undefined,
+    viewOnly: true, fen: last?.fenAfter ?? START, orientation: 'white', lastMove: last ? [last.from, last.to] : undefined,
   });
   board.setAutoShapes([]);
-  renderEval(null, false);
+  drawn = shaped = '';
+  renderEval(null, null, false);
   previewed = game;
   showRatings();
   $('caption').replaceChildren(
@@ -184,11 +182,6 @@ $('pgn').addEventListener('input', () => {
   readInput();
 });
 $('which').addEventListener('change', preview);
-$('sample').addEventListener('click', () => {
-  $('pgn').value = SAMPLE;
-  showError(null);
-  readInput();
-});
 $('open-file').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async () => {
   const [file] = $('file').files;
@@ -247,6 +240,10 @@ function showSetup() {
   state.run = null;
   state.status = 'idle';
   setAuto(null);
+  hush();
+  lookout?.close();
+  lookout = null;
+  closePromotion();
   stayAwake(false);
   setView('setup');
   document.title = 'AnalyzeChess: free game review';
@@ -271,8 +268,11 @@ async function start(game, presetName) {
   const run = new AbortController();
   Object.assign(state, {
     game, run, evals: new Array(game.plies.length + 1).fill(null), moves: [], accuracy: null,
-    opening: null, at: 0, line: null, status: 'starting', fresh: [], draftLabels: [],
+    opening: null, at: 0, line: null, trial: null, book: null, status: 'starting', fresh: [], draftLabels: [],
   });
+  lookout?.close();
+  lookout = openLookout();
+  heard = null;
   setView('review');
   $('stop').textContent = 'Stop';
   $('stop').classList.remove('spent');
@@ -292,6 +292,7 @@ async function start(game, presetName) {
       return null;
     });
     if (state.run !== run) return;
+    state.book = book;
     state.opening = book?.nameFor(game) ?? null;
     render();
     const download = estimator();
@@ -520,6 +521,7 @@ function tick() {
     return again(550);
   }
   if (state.auto === 'play') {
+    if (talking()) return again(300);
     if (state.at >= n) {
       setAuto(null);
       return render();
@@ -528,7 +530,7 @@ function tick() {
     return again(1300);
   }
   if (state.auto !== 'tour') return;
-  if (busyReading()) return again(800);
+  if (busyReading() || talking()) return again(800);
   const next = keyMoments().find((i) => i > toured);
   if (next === undefined) {
     // Been through them all: rest on the overview.
@@ -558,24 +560,31 @@ function byHand(change) {
 }
 function goTo(at) {
   byHand(() => {
-    state.line = null;
+    state.line = state.trial = null;
     state.at = Math.max(0, Math.min(state.game.plies.length, at));
   });
 }
 function step(by) {
+  if (!state.line && state.trial) {
+    const { game, at } = state.trial;
+    if (at + by <= game.from) return goTo(game.from);
+    return byHand(() => (state.trial.at = Math.min(game.plies.length, at + by)));
+  }
   if (!state.line) return goTo(state.at + by);
   const next = state.line.at + by;
   if (next < 0) return leaveLine();
   byHand(() => (state.line.at = Math.min(state.line.moves.length, next)));
 }
-function openLine(name, moves, base, at) {
-  byHand(() => (state.line = { title: name, moves, base, at }));
+function openLine(line, at) {
+  byHand(() => (state.line = { ...line, at }));
   // The buttons were just redrawn, so put keyboard focus back.
   $('detail').querySelector('[aria-current]')?.focus({ preventScroll: true });
 }
 function leaveLine() {
   byHand(() => (state.line = null));
 }
+/** One step out: from an engine line, or from the moves being tried, back to where it started. */
+const leave = () => (state.line ? leaveLine() : byHand(() => (state.trial = null)));
 function nextError() {
   const n = state.game.plies.length;
   for (let k = 0; k < n; k++) {
@@ -590,7 +599,7 @@ function flip() {
 function togglePlay() {
   if (state.auto) setAuto(null);
   else {
-    state.line = null;
+    state.line = state.trial = null;
     if (state.at >= state.game.plies.length) state.at = 0;
     setAuto('play');
   }
@@ -606,14 +615,267 @@ $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (document.querySelector('.menu:popover-open')) return; // A menu needs the arrow keys and Escape itself.
+  if (promoting) return event.key === 'Escape' && cancelPromotion();
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
-    f: flip, m: nextError, p: togglePlay, Escape: () => state.line && leaveLine(),
+    f: flip, m: nextError, p: togglePlay, Escape: () => (state.line || state.trial) && leave(),
   }[event.key];
   if (!action) return;
   event.preventDefault();
   action();
 });
+
+// ---------- Trying other moves ----------
+
+/** The engine for moves that were not in the game. The review's own are busy, or already closed. */
+let lookout = null;
+function openLookout() {
+  let set = null;
+  const explore = explorer({
+    start: async () => (await (set ??= startEngines('compact', { copies: 1 }))).engines[0],
+    drop: () => {
+      const old = set;
+      set = null;
+      old?.then((s) => s.close(), () => {});
+    },
+    onFound: renderSoon,
+  });
+  return {
+    ...explore,
+    get failed() {
+      return explore.failed;
+    },
+    close() {
+      explore.close();
+      set?.then((s) => s.close(), () => {});
+    },
+  };
+}
+
+const ucisOf = (plies) => plies.map((p) => p.uci);
+
+/** What is on the board right now, whichever way it got there. */
+function place() {
+  const { line, trial, game } = state;
+  if (line) {
+    const last = line.moves[line.at - 1];
+    return { moves: [...line.before, ...ucisOf(line.moves.slice(0, line.at))], fen: last?.fen ?? line.base, last };
+  }
+  const plies = (trial?.game ?? game).plies.slice(0, trial?.at ?? state.at);
+  return { moves: ucisOf(plies), fen: plies.at(-1)?.fenAfter ?? game.startFen, last: plies.at(-1) };
+}
+
+const endings = new WeakMap();
+/** What is known about position `i` of the moves being tried: from the review, while it is still the same game. */
+function trialEval({ game }, i) {
+  if (i <= game.from && state.evals[i]) return state.evals[i];
+  const ply = game.plies[i - 1];
+  if (ply && !endings.has(ply)) endings.set(ply, endOf(ply.fenAfter));
+  return (ply && endings.get(ply)) ?? lookout.get(ucisOf(game.plies.slice(0, i)));
+}
+
+/** The game being shown with its evaluations and labels: the real one, or the one being tried. */
+function scene() {
+  const { trial } = state;
+  if (!trial) return state;
+  const evals = Array.from({ length: trial.game.plies.length + 1 }, (_, i) => trialEval(trial, i));
+  return { game: trial.game, at: trial.at, evals, moves: judge(trial.game, evals, state.book?.has) };
+}
+
+/** Point the engine at what is on the board, if the review doesn't already cover it. */
+function lookAt(here, { game, at, evals }) {
+  const wanted = [];
+  const want = (moves, fen) => wanted.push({ startFen: state.game.startFen, moves, turn: fen.split(' ')[1] });
+  if (state.line) {
+    if (!endOf(here.fen)) want(here.moves, here.fen);
+  } else if (state.trial) {
+    // A move is judged by the positions on both sides of it.
+    for (const i of [at, at - 1]) {
+      if (evals[i] && (i <= game.from || !evals[i].lines.length)) continue;
+      want(here.moves.slice(0, i), game.plies[i - 1]?.fenAfter ?? game.startFen);
+    }
+  }
+  lookout.look(wanted);
+}
+
+function tryMove(uci) {
+  const ucis = [...place().moves, uci];
+  const branch = branchOf(state.game, ucis);
+  // The move that was played anyway just moves the game along.
+  if (branch.from === ucis.length) return goTo(ucis.length);
+  byHand(() => {
+    state.line = null;
+    const { trial } = state;
+    // Playing the next move again keeps the ones after it.
+    if (trial && ucis.every((u, i) => trial.game.plies[i]?.uci === u)) trial.at = ucis.length;
+    else state.trial = { game: branch, at: ucis.length };
+  });
+}
+
+let promoting = null;
+function closePromotion() {
+  promoting?.remove();
+  promoting = null;
+}
+function cancelPromotion() {
+  closePromotion();
+  drawn = ''; // The pawn has already moved on the board, so put it back.
+  render();
+}
+function choosePromotion(orig, dest) {
+  closePromotion();
+  const color = dest[1] === '8' ? 'white' : 'black';
+  const file = 'abcdefgh'.indexOf(dest[0]);
+  const choices = [['q', 'queen'], ['n', 'knight'], ['r', 'rook'], ['b', 'bishop']];
+  promoting = el('div', {
+    class: 'promotion', role: 'dialog', 'aria-label': 'Promote to', onclick: (event) => event.target === promoting && cancelPromotion(),
+  }, el('div', {
+    class: (color === 'white') === state.flipped ? 'from-below' : undefined,
+    style: `left:${(state.flipped ? 7 - file : file) * 12.5}%`,
+  }, ...choices.map(([letter, role]) => el('button', {
+    type: 'button', 'aria-label': role, onclick: () => (closePromotion(), tryMove(orig + dest + letter)),
+  }, pieceIcon(role, color)))));
+  $('board').parentElement.append(promoting);
+  promoting.querySelector('button').focus();
+}
+function moved(orig, dest) {
+  if (isPromotion(place().fen, orig, dest)) choosePromotion(orig, dest);
+  else tryMove(orig + dest);
+}
+
+// ---------- Sound and voice ----------
+
+let heard = null; // the moves on the board when it last made a sound
+/** Stepping back takes a move away, so it is a plain knock. Anywhere else, the move on the board says what it sounds like. */
+function hear({ moves, last }) {
+  const now = moves.join(' ');
+  if (heard !== null && heard !== now && moves.length) {
+    sounds.play(heard.slice(0, heard.lastIndexOf(' ')) === now ? 'move' : soundFor(last));
+  }
+  heard = now;
+}
+
+function showSound() {
+  $('sound').setAttribute('aria-pressed', String(sounds.on));
+  $('sound').title = sounds.on ? 'Move sounds are on' : 'Move sounds are off';
+  $('sound').querySelector('use').setAttribute('href', sounds.on ? '#i-sound' : '#i-mute');
+}
+$('sound').addEventListener('click', () => {
+  sounds.on = !sounds.on;
+  sounds.play('move');
+  showSound();
+});
+showSound();
+
+let said = null; // which move was last read out, or is about to be
+let saying = 0;
+const talking = () => saying !== 0 || voice.speaking;
+function hush() {
+  clearTimeout(saying);
+  saying = 0;
+  said = null;
+  voice.stop();
+}
+function say(text) {
+  clearTimeout(saying);
+  voice.stop();
+  // Let someone skipping through moves get to the one they want.
+  saying = setTimeout(() => {
+    saying = 0;
+    voice.speak(text);
+  }, 350);
+}
+const spokenText = ({ game, moves, evals }, i) => {
+  const { idea, reasons } = explain({ game, moves, evals, index: i });
+  return [`${game.plies[i].san} ${phrase(moves[i].label)}.`, idea, ...reasons].filter(Boolean).join(' ');
+};
+/** Read out the move on the board, once, when there is something final enough to say. */
+function narrate(here, shown) {
+  if (state.line) return; // Looking at a line doesn't change what is explained.
+  const i = shown.at - 1;
+  const settled = !state.trial || shown.evals[i + 1]?.pass >= 2;
+  const key = i >= 0 && state.auto !== 'replay' ? here.moves.join(' ') : null;
+  if (key === said) return;
+  if (key === null) return hush();
+  if (!shown.moves[i] || !settled) {
+    if (said !== null) hush();
+    return;
+  }
+  said = key;
+  if (state.trial) announce(`${nameOf(i, shown.game)} ${phrase(shown.moves[i].label)}.`);
+  if (voice.kind !== 'off') say(spokenText(shown, i));
+}
+
+function buildVoiceMenu() {
+  $('voice-choices').replaceChildren(...VOICES.map(({ id, name, note }) =>
+    el('label', {},
+      el('input', { type: 'radio', name: 'voice', value: id, onchange: () => chooseVoice(id) }),
+      el('span', {}, el('b', {}, name), note ? ` ${note}` : ''))));
+  showVoice();
+}
+function chooseVoice(id) {
+  voice.choose(id);
+  said = null; // Read the move on the board straight away, as a sample.
+  showVoice();
+  if (document.body.dataset.view === 'review') render();
+}
+let voiceNews = null;
+function showVoice() {
+  const on = voice.kind !== 'off';
+  $('voice').classList.toggle('on', on);
+  $('voice').title = on ? 'Moves are read aloud' : 'Read moves aloud';
+  for (const input of $('voice-choices').querySelectorAll('input')) input.checked = input.value === voice.kind;
+  const { status, part, message } = voiceNews ?? {};
+  const loading = on && status === 'loading';
+  $('voice-status').textContent = !on ? '' : message
+    ?? (loading ? `Downloading the voice${part ? `, ${Math.round(part * 100)}%` : ''}.` : '');
+}
+voice.onState((news) => {
+  voiceNews = news;
+  showVoice();
+});
+
+// ---------- Menus ----------
+
+/** Open a menu under its button, inside the window. */
+function placeMenu(name) {
+  $(`${name}-menu`).addEventListener('beforetoggle', (event) => {
+    if (event.newState !== 'open') return;
+    const box = $(name).getBoundingClientRect();
+    const room = document.documentElement.clientWidth;
+    const width = Math.min(352, room - 16);
+    Object.assign($(`${name}-menu`).style, {
+      width: `${width}px`, top: `${box.bottom + 6}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+    });
+  });
+}
+placeMenu('voice');
+placeMenu('pieces');
+
+// The pictures are in css/pieces.css. The first set is the default, also in index.html.
+const PIECE_SETS = [['merida', 'Merida'], ['celtic', 'Celtic'], ['fantasy', 'Fantasy']];
+const PIECES_KEY = 'pieces';
+function buildPiecesMenu() {
+  try {
+    const saved = localStorage.getItem(PIECES_KEY);
+    if (PIECE_SETS.some(([id]) => id === saved)) document.documentElement.dataset.pieces = saved;
+  } catch { /* Keep the default. */ }
+  $('pieces-choices').replaceChildren(...PIECE_SETS.map(([id, name]) => el('label', {},
+    el('input', {
+      type: 'radio', name: 'pieces', value: id, checked: document.documentElement.dataset.pieces === id,
+      onchange: () => choosePieces(id),
+    }),
+    el('b', {}, name),
+    el('span', { class: 'set', 'data-pieces': id },
+      ...['white', 'black'].flatMap((color) => ['king', 'queen', 'knight'].map((role) => pieceIcon(role, color)))))));
+}
+function choosePieces(id) {
+  document.documentElement.dataset.pieces = id;
+  try {
+    localStorage.setItem(PIECES_KEY, id);
+  } catch { /* Storage is blocked. The choice still lasts until the page closes. */ }
+}
 
 // ---------- Drawing ----------
 
@@ -624,9 +886,14 @@ function playerName(color, game = state.game) {
 }
 
 function buildBoard() {
+  // The board only listens for pieces being moved if it is built that way. preview() then locks it.
   board = Chessground($('board'), {
-    viewOnly: true,
+    viewOnly: false,
     coordinates: true,
+    movable: { free: false, showDests: true, events: { after: moved } },
+    premovable: { enabled: false },
+    // Whoever reaches for a piece wants the board to hold still.
+    events: { select: () => state.auto && byHand(() => {}) },
     animation: { enabled: !calm.matches, duration: 220 },
     drawable: {
       enabled: false, visible: true,
@@ -636,28 +903,57 @@ function buildBoard() {
   calm.addEventListener('change', () => board.set({ animation: { enabled: !calm.matches } }));
 }
 
-function renderBoard() {
-  const { game, at, line } = state;
+/**
+ * An arrow for the better move. The board's own arrows are always straight, so
+ * a knight's is drawn here: two squares along, then one across, like the piece moves.
+ */
+function betterArrow(uci) {
+  const [orig, dest] = [uci.slice(0, 2), uci.slice(2, 4)];
+  const turn = state.flipped ? -1 : 1;
+  const x = (dest.charCodeAt(0) - orig.charCodeAt(0)) * turn;
+  const y = (orig[1] - dest[1]) * turn;
+  if (Math.abs(x * y) !== 2) return { orig, dest, brush: 'better' };
+  // A square is 100 wide and this starts in the middle of one. The sizes match the straight arrows.
+  const long = Math.abs(x) > Math.abs(y) ? [x * 100, 0] : [0, y * 100];
+  const [across, down] = long[0] ? [0, y] : [x, 0];
+  const angle = (Math.atan2(down, across) * 180) / Math.PI;
+  const html = `<g class="knight-arrow"><path d="M50 50l${long.join(' ')}l${across * 60} ${down * 60}"/>`
+    + `<path class="head" transform="translate(${50 + x * 100} ${50 + y * 100}) rotate(${angle})" d="M-51-34.500V34.500L1 0z"/></g>`;
+  return { orig, customSvg: { html, center: 'orig' } };
+}
+/** Three quick beats on the square a better move goes to. */
+const beat = (uci) => ({
+  orig: uci.slice(2, 4), customSvg: { html: '<rect class="beat" x="5" y="5" width="90" height="90" rx="9"/>', center: 'orig' },
+});
+
+let drawn = '';
+let shaped = '';
+/** The engine reports many times a second. The board is only touched for real changes, or it would drop a piece being dragged. */
+function renderBoard({ fen, last }, { game, at, moves }) {
   const orientation = state.flipped ? 'black' : 'white';
-  if (line) {
-    const move = line.moves[line.at - 1];
+  const position = [fen, last?.uci, orientation].join();
+  if (position !== drawn) {
+    drawn = position;
+    closePromotion();
+    // Turning the board lets go of any piece by itself. Doing it here as well would queue a redraw
+    // of the old board, after which the library takes the new arrows for drawn.
+    if (board.state.orientation === orientation) board.cancelMove();
+    const color = fen.split(' ')[1] === 'w' ? 'white' : 'black';
     board.set({
-      fen: move?.fen ?? line.base, orientation,
-      lastMove: move ? [move.uci.slice(0, 2), move.uci.slice(2, 4)] : undefined,
+      viewOnly: false, fen, orientation, turnColor: color, movable: { color, dests: destsOf(fen) },
+      lastMove: last ? [last.uci.slice(0, 2), last.uci.slice(2, 4)] : undefined,
     });
-    board.setAutoShapes([]);
-    return;
   }
-  const ply = game.plies[at - 1];
-  board.set({
-    fen: ply ? ply.fenAfter : game.startFen, orientation,
-    lastMove: ply ? [ply.from, ply.to] : undefined,
-  });
-  const shapes = [];
-  const move = state.moves[at - 1];
-  if (move && isError(move.label) && move.best) {
-    shapes.push({ orig: move.best.slice(0, 2), dest: move.best.slice(2, 4), brush: 'better' });
-  }
+  const ply = state.line ? null : game.plies[at - 1];
+  const move = ply ? moves[at - 1] : null;
+  const { line } = state;
+  // Its first move is the better one. The rest only show where that leads.
+  const better = line?.title === 'Better' && line.at === 1 ? line.moves[0].uci : null;
+  const marks = [position, move?.label, move?.best, better].join();
+  if (marks === shaped) return;
+  shaped = marks;
+  const shapes = better ? [beat(better)] : [];
+  if (move && isError(move.label) && move.best) shapes.push(betterArrow(move.best), beat(move.best));
   if (move) {
     // On the corner of the square, but inside the board at its edges.
     const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;
@@ -670,18 +966,47 @@ function renderBoard() {
   board.setAutoShapes(shapes);
 }
 
-function renderEval(score = state.line ? null : state.evals[state.at]?.score, flipped = state.flipped) {
+/** Who is better, and by how much. `was` is the score one move earlier, which leaves a mark on the bar. */
+function renderEval(score, was = null, flipped = state.flipped) {
   const bar = $('eval');
   bar.classList.toggle('flipped', flipped);
   bar.classList.toggle('unknown', !score);
   // The number sits at the end of whoever is ahead, where there is room for it.
   bar.classList.toggle('black-ahead', Boolean(score) && winPercent(score) < 50);
   bar.querySelector('.eval-white').style.setProperty('--part', `${score ? winPercent(score) : 50}%`);
+  bar.querySelector('.eval-was').hidden = !score || !was;
+  if (was) bar.querySelector('.eval-was').style.setProperty('--was', `${winPercent(was)}%`);
   bar.querySelector('.eval-text').textContent = score ? formatScore(score) : '';
   bar.setAttribute('aria-label', score ? `Evaluation ${formatScore(score)}` : 'Not evaluated');
 }
 
-function renderPlayers(game = state.game, flipped = state.flipped) {
+function standing(here, { at, evals }) {
+  if (!state.line) return [evals[at]?.score, evals[at - 1]?.score];
+  // The line's own score stands in until the engine has looked at this very position.
+  return [(endOf(here.fen) ?? lookout.get(here.moves))?.score ?? state.line.score];
+}
+
+const ROLE = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+const pieceIcon = (role, color) => {
+  const box = el('span', { class: 'cg-wrap piece-icon', 'aria-hidden': 'true' });
+  box.append(el('piece', { class: `${role} ${color}` }));
+  return box;
+};
+/** What a player has taken, and by how many points they are ahead. */
+function takenParts({ pieces, lead }, color) {
+  if (!pieces.length && !lead) return '';
+  const foe = color === 'w' ? 'black' : 'white';
+  return el('span', { class: 'taken' },
+    ...pieces.map((type, i) => {
+      const icon = pieceIcon(ROLE[type], foe);
+      if (i && pieces[i - 1] !== type) icon.classList.add('next-kind');
+      return icon;
+    }),
+    lead ? el('b', { title: 'Ahead by this many points of material' }, `+${lead}`) : '');
+}
+
+function renderPlayers(game = state.game, flipped = state.flipped, fen = null) {
+  const taken = fen && takenBy(game.startFen, fen);
   const top = flipped ? 'w' : 'b';
   for (const [id, color] of [['player-top', top], ['player-bottom', top === 'w' ? 'b' : 'w']]) {
     const rating = game?.headers[`${SIDE[color]}Elo`];
@@ -689,26 +1014,43 @@ function renderPlayers(game = state.game, flipped = state.flipped) {
       el('span', { class: `chip ${color}`, 'aria-hidden': 'true' }),
       el('span', { class: 'player-name', title: playerName(color, game) }, playerName(color, game)),
       rating && /\d/.test(rating) ? el('span', { class: 'rating' }, rating) : '',
+      taken ? takenParts(taken[color], color) : '',
     );
   }
 }
 
 const numbered = (m, first) => (m.color === 'w' ? `${m.moveNumber}. ` : first ? `${m.moveNumber}... ` : '');
-const nameOf = (i) => `${numbered(state.game.plies[i], true)}${state.game.plies[i].san}`;
+const nameOf = (i, { plies } = state.game) => `${numbered(plies[i], true)}${plies[i].san}`;
 
-function lineRow(name, moves, base) {
-  if (!moves?.length) return null;
-  const open = state.line?.title === name;
-  return el(
-    'div', { class: 'line' },
-    el('span', { class: 'line-title' }, name),
-    el('span', { class: 'line-moves' }, ...moves.map((m, i) =>
-      el('button', {
-        type: 'button', 'data-key': `${name}${i}`,
-        'aria-current': open && state.line.at === i + 1 ? 'true' : undefined,
-        onclick: () => openLine(name, moves, base, i + 1),
-      }, numbered(m, i === 0) + m.san))),
-  );
+/** A row of moves to click through. `current` is how many of them are on the board. */
+const movesRow = (name, moves, current, open) => el(
+  'div', { class: 'line' },
+  el('span', { class: 'line-title' }, name),
+  el('span', { class: 'line-moves' }, ...moves.map((m, i) =>
+    el('button', {
+      type: 'button', 'data-key': `${name}${i}`, 'aria-current': current === i + 1 ? 'true' : undefined,
+      onclick: () => open(i + 1),
+    }, numbered(m, i === 0) + m.san))),
+);
+/** An engine line: `base` is the position it starts from, `before` the moves that led there. */
+function lineRow(line) {
+  if (!line.moves?.length) return '';
+  return movesRow(line.title, line.moves, state.line?.title === line.title ? state.line.at : 0, (at) => openLine(line, at));
+}
+/** The moves being tried, and what happened in the game instead. */
+function trialRows({ game, at }) {
+  const instead = state.game.plies[game.from];
+  const score = state.evals[game.from + 1]?.score;
+  return [
+    movesRow('Your moves', game.plies.slice(game.from), state.line ? 0 : at - game.from, (n) => byHand(() => {
+      state.line = null;
+      state.trial.at = game.from + n;
+    })),
+    instead && at === game.from + 1 ? el('div', { class: 'line' },
+      el('span', { class: 'line-title' }, 'In the game'),
+      el('span', { class: 'line-moves' }, el('button', { type: 'button', onclick: () => goTo(game.from + 1) },
+        `${nameOf(game.from)}${score ? ` (${formatScore(score)})` : ''}`))) : '',
+  ];
 }
 
 const MOMENTS = 5;
@@ -742,10 +1084,11 @@ function overviewText() {
 
 /** Everything the panel shows, as a list. When none of it changed the panel is left alone. */
 let painted = [];
-function renderDetail() {
-  const { game, at, line } = state;
+function renderDetail(here, shown) {
+  const { line, trial } = state;
+  const { game, at, evals, moves } = shown;
   const box = $('detail');
-  const overview = !line && (at === 0 || state.auto === 'replay');
+  const overview = !line && !trial && (at === 0 || state.auto === 'replay');
   const i = at - 1;
   let shows;
   if (overview) {
@@ -753,16 +1096,20 @@ function renderDetail() {
     shows = ['overview', overviewText(), state.opening, ...moments.flatMap((m) => [m, state.moves[m].label, state.evals[m], state.evals[m + 1]])];
   } else if (line) {
     // Updates wait until the person comes back from the line they are looking at.
-    shows = ['line', line.title, line.at, at];
+    shows = ['line', line.title, line.at, at, trial?.game];
+  } else if (trial) {
+    shows = ['trial', trial.game, at, moves[i]?.label, evals[i], evals[i + 1], state.evals[trial.game.from + 1],
+      lookout.settled(here.moves), lookout.failed];
   } else {
-    shows = ['move', at, state.moves[i]?.label, state.evals[i], state.evals[i + 1], state.moves[i - 1]?.label, moveIsFresh(i), running()];
+    shows = ['move', at, moves[i]?.label, evals[i], evals[i + 1], moves[i - 1]?.label, moveIsFresh(i), running()];
   }
+  shows.push(voice.kind !== 'off');
   if (shows.length === painted.length && shows.every((v, k) => v === painted[k])) return;
-  const samePlace = shows[0] === painted[0] && (overview || shows[1] === painted[1]);
+  const samePlace = shows[0] === painted[0];
   const wasOverview = painted[0] === 'overview' ? new Set(painted.slice(3).filter((v) => typeof v === 'number')) : new Set();
   painted = shows;
   const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  box.replaceChildren(...(overview ? overviewParts(samePlace ? wasOverview : null) : moveParts(i)));
+  box.replaceChildren(...(overview ? overviewParts(samePlace ? wasOverview : null) : moveParts()));
   if (key) box.querySelector(`[data-key="${key}"]`)?.focus({ preventScroll: true });
 
   function overviewParts(had) {
@@ -781,28 +1128,50 @@ function renderDetail() {
             before && after
               ? el('span', { class: 'swing' }, `${formatScore(before)} to ${formatScore(after)}`) : ''));
       })) : '',
+      draftReady() ? el('p', { class: 'note' }, 'Move any piece on the board to try an idea of your own.') : '',
     ];
   }
   function moveParts() {
     const ply = game.plies[i];
-    const move = state.moves[i];
+    const move = moves[i];
+    const back = line || trial
+      ? el('button', { type: 'button', class: 'button', 'data-key': 'back', onclick: leave }, line && trial ? 'Back to your moves' : 'Back to the game') : '';
     if (!move) {
-      return [el('h2', {}, nameOf(i)), el('p', { class: 'muted' }, 'The engine has not reached this move yet.')];
+      const waiting = !trial ? 'The engine has not reached this move yet.'
+        : lookout.failed ? 'The engine could not start, so this move can\'t be checked. Reload the page to try again.'
+          : 'Checking this move.';
+      return [
+        el('div', { class: 'detail-head' }, el('h2', {}, nameOf(i, game)), back),
+        el('p', { class: 'muted' }, waiting),
+        ...(trial ? trialRows(trial) : []),
+      ];
     }
-    const { reasons, better, reply } = explain({ ...state, index: i });
+    const { idea, reasons, better, reply } = explain({ game, evals, moves, index: i });
     const showBetter = better && move.label !== 'book' && move.label !== 'forced';
-    const was = state.draftLabels[i];
-    const note = was && was !== move.label
+    const was = trial ? null : state.draftLabels[i];
+    const note = trial ? (lookout.settled(here.moves) || lookout.failed || !evals[i + 1].lines.length ? null : 'Still looking deeper.')
+      : was && was !== move.label
       ? `Changed from ${title(was)} after a deeper look.`
       : running() && !moveIsFresh(i) ? 'From the draft. A deeper check is on its way.' : null;
     return [
       el('div', { class: 'detail-head' },
         tile(move.label),
-        el('h2', {}, `${nameOf(i)} `, el('span', { class: 'verdict', 'data-label': move.label }, phrase(move.label))),
-        line ? el('button', { type: 'button', class: 'button', onclick: leaveLine }, 'Back to the game') : ''),
-      el('p', {}, reasons.join(' ')),
-      showBetter ? lineRow('Better', better, ply.fenBefore) ?? '' : '',
-      lineRow('What follows', reply, ply.fenAfter) ?? '',
+        el('h2', {}, `${nameOf(i, game)} `, el('span', { class: 'verdict', 'data-label': move.label }, phrase(move.label))),
+        voice.kind === 'off' ? '' : el('button', {
+          type: 'button', class: 'button again', 'data-key': 'again', 'aria-label': 'Read this aloud again', title: 'Read this aloud again',
+          onclick: () => say(spokenText(shown, i)),
+        }, icon('#i-voice')),
+        back),
+      el('p', { class: 'change' }, el('span', {}, formatScore(evals[i].score)), ' to ', el('b', {}, formatScore(evals[i + 1].score))),
+      idea ? el('p', { class: 'idea' }, idea) : '',
+      reasons.length ? el('p', {}, reasons.join(' ')) : '',
+      ...(trial ? trialRows(trial) : []),
+      showBetter ? lineRow({
+        title: 'Better', moves: better, base: ply.fenBefore, before: ucisOf(game.plies.slice(0, i)), score: evals[i].score,
+      }) : '',
+      lineRow({
+        title: 'What follows', moves: reply, base: ply.fenAfter, before: ucisOf(game.plies.slice(0, i + 1)), score: evals[i + 1].score,
+      }),
       note ? el('p', { class: 'note' }, note) : '',
     ];
   }
@@ -862,6 +1231,13 @@ function flash(node) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+function icon(id) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', id);
+  svg.append(use);
+  return svg;
+}
 /** One square per move, White above Black, in line with the curve. They fill in as the engine works. */
 function buildSquares() {
   const { plies } = state.game;
@@ -980,6 +1356,7 @@ function renderSummary() {
 function renderCaption() {
   const text = state.line
     ? `Looking at an engine line: ${state.line.title.toLowerCase()}`
+    : state.trial ? 'Trying your own moves'
     : state.auto === 'replay' ? 'Playing through your game. Take over any time.'
       : state.auto === 'tour' ? 'Showing the key moments. Take over any time.'
         : state.opening ? `${state.opening.eco} ${state.opening.name}` : '';
@@ -987,23 +1364,32 @@ function renderCaption() {
 }
 
 function render() {
-  renderBoard();
-  renderEval();
-  renderPlayers();
-  renderDetail();
+  const here = place();
+  const shown = scene();
+  lookAt(here, shown);
+  hear(here);
+  renderBoard(here, shown);
+  renderEval(...standing(here, shown));
+  renderPlayers(state.game, state.flipped, here.fen);
+  renderDetail(here, shown);
+  narrate(here, shown);
   renderMoves();
   renderMap();
   renderSummary();
   renderCaption();
   const n = state.game.plies.length;
-  $('first').disabled = !state.line && state.at === 0;
-  $('prev').disabled = !state.line && state.at === 0;
-  $('next').disabled = state.line ? state.line.at === state.line.moves.length : state.at === n;
-  $('last').disabled = !state.line && state.at === n;
+  const away = state.line || state.trial;
+  $('first').disabled = !away && state.at === 0;
+  $('prev').disabled = !away && state.at === 0;
+  $('next').disabled = state.line ? state.line.at === state.line.moves.length
+    : state.trial ? state.trial.at === state.trial.game.plies.length : state.at === n;
+  $('last').disabled = !away && state.at === n;
   $('next-error').disabled = !state.moves.some((m) => isError(m?.label));
 }
 
 buildBoard();
+buildVoiceMenu();
+buildPiecesMenu();
 preview();
 
 askForThreads(() => state.run === null && !$('pgn').value.trim());
