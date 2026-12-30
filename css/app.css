@@ -46,8 +46,8 @@
 
 /* --mark fills a square badge under white strokes. --word is the same idea as text. */
 [data-label] { --mark: #6d5f69; --word: var(--soft); }
-[data-label="brilliant"] { --mark: #0b7c86; --word: light-dark(#086a73, #58cbd6); }
-[data-label="great"] { --mark: #2f64ae; --word: light-dark(#2a5a9e, #8db8f3); }
+[data-label="brilliant"] { --mark: #e9b824; --word: light-dark(#6f5600, #f5cf4f); }
+[data-label="great"] { --mark: #b5179e; --word: light-dark(#9c1488, #f58fe2); }
 [data-label="best"] { --mark: #1f7a45; --word: light-dark(#1c6d3e, #6dcb93); }
 [data-label="excellent"] { --mark: #4a7f35; --word: light-dark(#40702d, #9ccb84); }
 [data-label="good"] { --mark: #5f7a61; --word: light-dark(#4d674f, #adc6ae); }
@@ -98,6 +98,9 @@ button:disabled { cursor: default; }
 .tile rect { fill: var(--mark); }
 .tile path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .tile .solid { fill: #fff; stroke: none; }
+/* White can't be read on gold. The edge keeps it apart from the yellow of the last move. */
+.tile[data-label="brilliant"] path { stroke: #3a2433; }
+.tile[data-label="brilliant"] rect { stroke: #3a2433; stroke-width: 1.4; }
 
 /* ---------- The table ---------- */
 .table { background: var(--table); color: var(--on-table); padding: 0 0.75rem 0.5rem; }
