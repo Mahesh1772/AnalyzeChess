@@ -23,6 +23,7 @@
           <button type="button" class="button on-table icon" id="pieces" aria-label="Piece set" title="Piece set" popovertarget="pieces-menu"><svg><use href="#i-piece"/></svg></button>
           <button type="button" class="button on-table icon" id="sound" aria-label="Move sounds"><svg><use href="#i-sound"/></svg></button>
           <button type="button" class="button on-table icon" id="voice" aria-label="Read moves aloud" popovertarget="voice-menu"><svg><use href="#i-voice"/></svg></button>
+          <button type="button" class="button on-table icon" id="account" aria-label="Account" popovertarget="account-menu" hidden><svg><use href="#i-person"/></svg></button>
           <button type="button" class="button on-table" id="new-game" hidden>New game</button>
         </div>
       </header>
@@ -39,6 +40,7 @@
         </fieldset>
         <p class="fine" id="voice-status" role="status"></p>
       </div>
+      <div id="account-menu" class="menu" popover></div>
       <div class="board-column">
         <div class="player" id="player-top"></div>
         <div class="board-row">
@@ -60,6 +62,12 @@
     </section>
 
     <section id="setup" class="setup" aria-label="Your game">
+      <p id="account-error" class="error" role="alert" hidden></p>
+      <div class="tabs" id="tabs" role="group" aria-label="Show" hidden>
+        <button type="button" id="tab-new" aria-pressed="true">New game</button>
+        <button type="button" id="tab-games" aria-pressed="false">My games</button>
+      </div>
+      <div id="new">
       <h1>Review your game</h1>
       <p class="lead">Paste a PGN to see where the game turned, what you should have played and why.</p>
       <form id="form">
@@ -98,19 +106,27 @@
           <p class="fine" id="rating-why">Ratings slightly adjust how strictly moves are labelled. The engine's scores and best moves stay the same. Leave one blank and the other counts for both. Leave both blank and about 1100 on Chess.com is assumed.</p>
         </details>
         <button type="submit" class="button primary">Analyze game</button>
-        <p class="fine">You get a draft review first, and it sharpens while you read. Your game stays on your device.</p>
+        <p class="fine">You get a draft review first, and it sharpens while you read. <span id="kept-where">Your game stays on your device.</span></p>
       </form>
       <details>
         <summary>Where do I find the PGN?</summary>
         <p><b>Chess.com:</b> open the game, choose Share, then PGN, and copy the text.</p>
         <p><b>Lichess:</b> open the game, find the FEN &amp; PGN section under the board, and copy the PGN.</p>
       </details>
+      </div>
+      <div id="games" hidden>
+        <h1 id="games-title" tabindex="-1">My games</h1>
+        <p id="games-status" class="lead" role="status"></p>
+        <ul id="games-list" class="games"></ul>
+        <div class="under-field" id="games-more"></div>
+      </div>
     </section>
 
     <section id="review" class="review" aria-label="Review" hidden>
       <div class="status" id="status">
         <div class="status-text"><b id="status-main"></b><span id="status-side"></span></div>
         <button type="button" class="button" id="stop">Stop</button>
+        <button type="button" class="button" id="save-again" hidden>Save again</button>
         <div class="bar" id="bar" role="progressbar" aria-label="Analysis" aria-valuemin="0" aria-valuemax="100"><i></i></div>
       </div>
       <!-- The curve and the squares are the same game twice over: who was better, and how each move was judged. -->
@@ -141,6 +157,8 @@
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.300a8 8 0 0 1 0 11.400"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
     <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 5h16v11h-8.500L7 20v-4H4zM8.500 9.200v2.600M12 8v5M15.500 9.200v2.600"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.800"/><path d="M4.500 20c.7-4 3.600-6 7.500-6s6.800 2 7.500 6"/></symbol>
+    <symbol id="i-bin" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7M10.300 10.500v5.500M13.700 10.500v5.500"/></symbol>
     <symbol id="i-mark" viewBox="0 0 24 24"><path fill="#a4748f" d="M0 4a4 4 0 0 1 4-4h8v12H0zM12 12h12v8a4 4 0 0 1-4 4h-8z"/><path fill="#eee3e9" d="M12 0h8a4 4 0 0 1 4 4v8H12zM0 12h12v12H4a4 4 0 0 1-4-4z"/><path fill="none" stroke="#4b2a42" stroke-width="2.2" stroke-linecap="round" d="M18 2.700v3.800M18 9.300v.01"/></symbol>
   </svg>
   <noscript><p class="setup">This page needs JavaScript to run the chess engine.</p></noscript>
