@@ -31,7 +31,8 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
    four times the effort wherever the score moved.
 3. `js/score.js` turns engine scores into winning chances. The chances a move gave away decide its label and the accuracy.
 4. `js/tactics.js` checks whether a piece was really sacrificed, and whether a move was an obvious one.
-5. `js/explain.js` writes the reasons, using only what the engine's lines show (mates, material won or lost).
+5. `js/ideas.js` finds the point of a move in one line, and `js/explain.js` adds the reasons. Stockfish gives scores and
+   lines but no words, so these come from the board and the engine's lines. Nothing is said that can't be checked there.
 6. `js/explore.js` runs one more small engine for the moves you try yourself.
 
 ### Labels

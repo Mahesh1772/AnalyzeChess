@@ -314,6 +314,7 @@ details p { margin-top: 0.5rem; }
 .verdict { color: var(--word); }
 .change { color: var(--soft); font-variant-numeric: tabular-nums; }
 .change b { color: var(--ink); font-size: 1.1rem; }
+.detail .idea { font-size: 1.08rem; font-weight: 600; }
 .detail .note { color: var(--soft); font-size: 0.92rem; }
 .line { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: baseline; }
 .line-title { color: var(--soft); font-size: 0.92rem; }

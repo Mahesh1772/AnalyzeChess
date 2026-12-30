@@ -1005,7 +1005,7 @@ function renderDetail(here, shown) {
         ...(trial ? trialRows(trial) : []),
       ];
     }
-    const { reasons, better, reply } = explain({ game, evals, moves, index: i });
+    const { idea, reasons, better, reply } = explain({ game, evals, moves, index: i });
     const showBetter = better && move.label !== 'book' && move.label !== 'forced';
     const was = trial ? null : state.draftLabels[i];
     const note = trial ? (lookout.settled(here.moves) || lookout.failed || !evals[i + 1].lines.length ? null : 'Still looking deeper.')
@@ -1018,6 +1018,7 @@ function renderDetail(here, shown) {
         el('h2', {}, `${nameOf(i, game)} `, el('span', { class: 'verdict', 'data-label': move.label }, phrase(move.label))),
         back),
       el('p', { class: 'change' }, el('span', {}, formatScore(evals[i].score)), ' to ', el('b', {}, formatScore(evals[i + 1].score))),
+      idea ? el('p', { class: 'idea' }, idea) : '',
       reasons.length ? el('p', {}, reasons.join(' ')) : '',
       ...(trial ? trialRows(trial) : []),
       showBetter ? lineRow({
