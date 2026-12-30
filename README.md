@@ -160,7 +160,14 @@ This needs Node.js, but has nothing to install. `test/review.test.js` runs the r
 
 ## Credits and license
 
-GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
+The code written for AnalyzeChess is under the MIT license (see `LICENSE`): everything outside `vendor/`, `data/` and
+`fonts/`. You can reuse it in projects of any kind.
+
+Some of the parts it is built on are under GPL-3.0 (see `LICENSE-GPL-3.0`), above all the board and the engine. So the site
+**as a whole**, with those parts in it, can only be passed on under GPL-3.0, source code included. For an app that
+is MIT throughout, they would have to be replaced.
+
+It includes:
 
 - [Stockfish](https://stockfishchess.org), through [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2, GPL-3.0
 - [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board, GPL-3.0
@@ -172,3 +179,6 @@ GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
 - [phonemizer.js](https://github.com/xenova/phonemizer.js), with eSpeak NG inside, Apache-2.0 and GPL-3.0
 - [supabase-js](https://github.com/supabase/supabase-js) 2.121.0, for signing in and saved games, MIT
 - [Lichess openings list](https://github.com/lichess-org/chess-openings), CC0
+- [Archivo](https://github.com/Omnibus-Type/Archivo), the typeface, SIL Open Font License 1.1
+
+The Google and GitHub logos on the sign-in buttons are trademarks of their owners.
