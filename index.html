@@ -118,6 +118,7 @@
       </div>
       <div id="games" hidden>
         <h1 id="games-title" tabindex="-1">My games</h1>
+        <section id="habits" class="card" aria-label="Your habits" hidden></section>
         <div id="queue" class="status queue" hidden></div>
         <form id="import" class="import">
           <label for="chesscom" class="field-label">Your Chess.com username</label>
@@ -156,6 +157,15 @@
         <section id="summary" class="summary" aria-label="Summary"></section>
       </div>
       <p class="sr-only" id="announce" role="status"></p>
+    </section>
+
+    <section id="lesson" class="review lesson" aria-label="Lesson" hidden>
+      <div class="status">
+        <div class="status-text"><b id="lesson-main"></b><span id="lesson-side"></span></div>
+        <button type="button" class="button" id="lesson-leave">Leave</button>
+        <div class="bar" id="lesson-bar" role="progressbar" aria-label="Lesson" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      </div>
+      <div id="lesson-detail" class="detail" aria-live="polite"></div>
     </section>
   </main>
 

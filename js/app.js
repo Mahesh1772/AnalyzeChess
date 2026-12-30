@@ -17,6 +17,7 @@ import { accounts, nameOf as accountName, PROVIDERS } from './account.js';
 import { DEPTH, DEPTH_NAME, historyOf, packReview, rowFor, unpackEvals } from './history.js';
 import { gameFrom, reviewQueue } from './queue.js';
 import { learning, PASTE } from './learn.js';
+import { lessons } from './lesson.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -238,6 +239,7 @@ function setView(view) {
   document.body.dataset.view = view;
   $('setup').hidden = view !== 'setup';
   $('review').hidden = view !== 'review';
+  $('lesson').hidden = view !== 'lesson';
   $('new-game').hidden = view !== 'review';
   window.scrollTo(0, 0);
 }
@@ -641,6 +643,7 @@ $('last').addEventListener('click', () => goTo(Infinity));
 $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
+  if (inLesson()) return promoting && event.key === 'Escape' && cancelPromotion();
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
   if (document.querySelector('.menu:popover-open')) return; // A menu needs the arrow keys and Escape itself.
   if (promoting) return event.key === 'Escape' && cancelPromotion();
@@ -727,6 +730,7 @@ function lookAt(here, { game, at, evals }) {
 }
 
 function tryMove(uci) {
+  if (inLesson()) return lesson.play(uci);
   const ucis = [...place().moves, uci];
   const branch = branchOf(state.game, ucis);
   // The move that was played anyway just moves the game along.
@@ -748,6 +752,7 @@ function closePromotion() {
 function cancelPromotion() {
   closePromotion();
   drawn = ''; // The pawn has already moved on the board, so put it back.
+  if (inLesson()) return lesson.redraw();
   render();
 }
 function choosePromotion(orig, dest) {
@@ -767,7 +772,7 @@ function choosePromotion(orig, dest) {
   promoting.querySelector('button').focus();
 }
 function moved(orig, dest) {
-  if (isPromotion(place().fen, orig, dest)) choosePromotion(orig, dest);
+  if (isPromotion(inLesson() ? lesson.fen : place().fen, orig, dest)) choosePromotion(orig, dest);
   else tryMove(orig + dest);
 }
 
@@ -925,7 +930,39 @@ const queue = reviewQueue({
     if (!$('games').hidden) loadGames(false);
   },
 });
-const learn = learning({ history, queue, onGames: () => loadGames(false) });
+const learn = learning({ history, queue, openings, onGames: () => loadGames(false), onLesson: openLesson });
+
+/** What a lesson may do with the board and the names beside it. */
+const lesson = lessons({
+  openings,
+  engine: () => startEngines('compact', { copies: 1 }),
+  desk: {
+    lay: layBoard,
+    marks: (ply, move) => () => marksOf(ply, move),
+    movesRow: (...about) => movesRow(...about),
+    players: (game, flipped, fen) => renderPlayers(game, flipped, fen),
+    caption: (text) => ($('caption').textContent = text),
+    sound: (ply) => sounds.play(soundFor(ply)),
+    clear() {
+      layBoard({ fen: START, flipped: false });
+      renderPlayers(null, false);
+      $('caption').textContent = '';
+    },
+  },
+  onLeave() {
+    state.flipped = turned;
+    showSetup();
+    openGames();
+  },
+});
+const inLesson = () => document.body.dataset.view === 'lesson';
+let turned = false; // which way the board was before the lesson
+function openLesson(about) {
+  turned = state.flipped;
+  setView('lesson');
+  document.title = 'Lesson: AnalyzeChess';
+  lesson.open(about);
+}
 $('review-all').addEventListener('click', async () => {
   $('review-all').disabled = true;
   try {
@@ -974,6 +1011,7 @@ account.onChange(() => {
     $('games-list').replaceChildren();
     if (!id) {
       // On a shared computer, the next person shouldn't find someone's games on the screen.
+      if (inLesson()) lesson.close();
       if (state.mine) {
         $('pgn').value = '';
         readInput();
@@ -1083,6 +1121,7 @@ let listed = [];
 let asked = 0;
 function openGames() {
   if ($('account-menu').matches(':popover-open')) $('account-menu').hidePopover();
+  if (inLesson()) return lesson.close(); // Which comes back here.
   if (document.body.dataset.view === 'review') showSetup();
   showTab('games');
   $('games-title').focus({ preventScroll: true });
@@ -1273,18 +1312,33 @@ function renderBoard({ fen, last }, { game, at, moves }) {
   const marks = [position, move?.label, move?.best, better].join();
   if (marks === shaped) return;
   shaped = marks;
-  const shapes = better ? [beat(better)] : [];
-  if (move && isError(move.label) && move.best) shapes.push(betterArrow(move.best), beat(move.best));
-  if (move) {
-    // On the corner of the square, but inside the board at its edges.
-    const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;
-    const top = ply.to[1] === (state.flipped ? '1' : '8') ? 0 : -14;
-    shapes.push({
-      orig: ply.to,
-      customSvg: { html: `<g transform="translate(${right} ${top}) scale(1.7)">${tileMarkup(move.label)}</g>`, center: 'orig' },
-    });
-  }
-  board.setAutoShapes(shapes);
+  board.setAutoShapes([...(better ? [beat(better)] : []), ...(move ? marksOf(ply, move) : [])]);
+}
+/** A move's label on its square and, after a mistake, an arrow for the better move. */
+function marksOf(ply, move) {
+  const shapes = isError(move.label) && move.best ? [betterArrow(move.best), beat(move.best)] : [];
+  // On the corner of the square, but inside the board at its edges.
+  const right = (ply.to[0] === 'h') !== state.flipped && (ply.to[0] === 'h' || ply.to[0] === 'a') ? 60 : 70;
+  const top = ply.to[1] === (state.flipped ? '1' : '8') ? 0 : -14;
+  shapes.push({
+    orig: ply.to,
+    customSvg: { html: `<g transform="translate(${right} ${top}) scale(1.7)">${tileMarkup(move.label)}</g>`, center: 'orig' },
+  });
+  return shapes;
+}
+/** Put any position on the board, outside of a review. `free` lets the side to move play. `shapes` is asked once the board has turned. */
+function layBoard({ fen, last, flipped, free = false, shapes = () => [] }) {
+  state.flipped = flipped;
+  drawn = shaped = '';
+  closePromotion();
+  const orientation = flipped ? 'black' : 'white';
+  if (board.state.orientation === orientation) board.cancelMove(); // Same as in renderBoard.
+  const color = fen.split(' ')[1] === 'w' ? 'white' : 'black';
+  board.set({
+    viewOnly: false, fen, orientation, turnColor: color, lastMove: last ? [last.uci.slice(0, 2), last.uci.slice(2, 4)] : undefined,
+    movable: { color: free ? color : undefined, dests: free ? destsOf(fen) : new Map() },
+  });
+  board.setAutoShapes(shapes());
 }
 
 /** Who is better, and by how much. `was` is the score one move earlier, which leaves a mark on the bar. */

@@ -239,6 +239,19 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 .tabs button:hover { color: var(--ink); }
 .tabs [aria-pressed="true"] { background: var(--raised); color: var(--ink); }
 #games-title { outline: none; }
+.card { display: grid; gap: 0.6rem; margin-top: 1.2rem; padding: 1rem 1.1rem 1.1rem; border-radius: 6px; background: color-mix(in oklab, var(--accent) 11%, var(--raised)); }
+.card h3 { margin: 0.5rem 0 0; font-size: 1rem; font-weight: 650; }
+.card .fine { margin: 0; }
+.card .check { margin: 0; color: var(--ink); }
+.card .link { font-size: inherit; }
+.card .bar { background: color-mix(in oklab, var(--accent) 22%, var(--raised)); }
+.kicker { font-weight: 600; }
+.habits { padding: 0; list-style: none; }
+.habits li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid var(--rule); }
+.habits .button { padding-block: 0.25rem; font-size: 0.95rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.3rem; }
+.button.strong { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.button.strong:hover { background: var(--accent-hover); }
 .queue { margin-top: 1.2rem; padding: 0.7rem 0.8rem; border: 1px solid var(--rule); border-radius: 5px; background: var(--raised); }
 .setup .import { margin-top: 1.2rem; }
 .import-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -448,6 +461,20 @@ details p { margin-top: 0.5rem; }
   #moves { position: absolute; inset: 0; max-height: none; }
   .summary { order: 0; }
 }
+
+/* ---------- Lesson ---------- */
+[data-view="lesson"] .controls { display: none; }
+/* The bar would give the answer away. */
+[data-view="lesson"] .eval { visibility: hidden; }
+[data-view="lesson"] .caption { height: auto; min-height: 1.9rem; }
+.lesson .detail { gap: 0.8rem; }
+.lesson h2 { outline: none; }
+.lines { display: grid; gap: 0.3rem; }
+.lines:empty { display: none; }
+.habit { padding: 0.7rem 0.9rem; border-radius: 5px; background: color-mix(in oklab, var(--accent) 11%, var(--raised)); }
+.right { color: light-dark(#1c6d3e, #6dcb93); font-weight: 600; }
+.results { display: grid; gap: 0.4rem; padding: 0; list-style: none; }
+.results li { display: flex; align-items: center; gap: 0.6rem; }
 
 /* The mark alone, so the buttons fit. */
 @media (max-width: 27rem) { [data-view="review"] .name span { display: none; } }

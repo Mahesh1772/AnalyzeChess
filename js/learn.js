@@ -1,9 +1,11 @@
 // The top of "My games": getting many games in, and reviewing them one by one.
 import { ImportError, recentGames, usernameIn } from './chesscom.js';
 import { el } from './dom.js';
-import { fingerprintOf, rowFor } from './history.js';
+import { DEPTH, fingerprintOf, rowFor, unpackEvals } from './history.js';
+import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, playersIn, report, THEMES } from './lessons.js';
 import { parseGame } from './pgn.js';
-import { unreviewed } from './queue.js';
+import { gameFrom, unreviewed } from './queue.js';
+import { judge } from './review.js';
 
 const $ = (id) => document.getElementById(id);
 /** Games per import. Enough to learn from, and about ten minutes of reviewing on a laptop. */
@@ -62,9 +64,11 @@ async function rowOf(pgn, have) {
 /**
  * @param history   gives the calls that reach the saved games, or null for guests
  * @param queue     see queue.js
+ * @param openings  gives the opening book, or null
  * @param onGames   the list of games has changed
+ * @param onLesson  someone wants to work on a habit
  */
-export function learning({ history, queue, onGames }) {
+export function learning({ history, queue, openings, onGames, onLesson }) {
   let rows = []; // every saved game, see overview() in history.js
   let memory = null;
   let importing = null;
@@ -83,6 +87,31 @@ export function learning({ history, queue, onGames }) {
       console.warn(err); // The list below says so when the games can't be reached.
     }
     draw();
+    readOld(turn);
+  }
+
+  /** Reviews from before there were lessons get theirs now, one by one. */
+  async function readOld(turn) {
+    const games = history();
+    const old = rows.filter((row) => row.depth >= DEPTH.quick && !isCurrent(row.lessons));
+    if (!old.length) return;
+    const book = await openings();
+    for (const { id } of old) {
+      if (turn !== asked) return;
+      try {
+        const row = await games.open(id);
+        const game = gameFrom(row);
+        const evals = unpackEvals(row.review, game);
+        if (!evals) continue;
+        const lessons = lessonsOf({ game, evals, moves: judge(game, evals, book?.has) });
+        await games.saveReview(id, row.depth, { ...row.review, lessons });
+        if (turn !== asked) return;
+        rows = rows.map((r) => (r.id === id ? { ...r, lessons } : r));
+        draw();
+      } catch (err) {
+        console.warn(err); // Next time, then.
+      }
+    }
   }
 
   /** Save games, oldest first so that the newest ends up on top, and put them in line for a review. */
@@ -133,6 +162,7 @@ export function learning({ history, queue, onGames }) {
         return;
       }
       memory.set('chesscom', name);
+      addName(name);
       tell(`Saving ${plural(found.length, 'game')}.`);
       await keepAll(found, mine.signal);
       tell(`Added ${plural(found.length, 'game')}.`);
@@ -180,8 +210,108 @@ export function learning({ history, queue, onGames }) {
     box.querySelector('span').textContent = side;
     box.querySelector('.bar')?.style.setProperty('--part', part);
   }
+
+  // ---------- Who, and what they keep getting wrong ----------
+
+  const names = () => memory?.get('names') ?? [];
+  function addName(name) {
+    if (!names().some((n) => n.toLowerCase() === name.toLowerCase())) memory.set('names', [...names(), name]);
+  }
+  const button = (text, act, kind = 'button') => el('button', { type: 'button', class: kind, onclick: act }, text);
+  let choosing = false;
+
+  /** "Are you mahesh123?", or a list to choose from when the games don't make it clear. */
+  function whoParts() {
+    const guess = likelyPlayer(rows);
+    if (guess && !choosing) {
+      return [
+        el('h2', {}, `Are you ${guess}?`),
+        el('p', {}, 'That name is in most of your games. Knowing which side was yours, your mistakes can be told from your opponents\'.'),
+        el('div', { class: 'actions' },
+          button('Yes, that\'s me', () => (addName(guess), draw()), 'button strong'),
+          button('No, choose another', () => ((choosing = true), draw()))),
+      ];
+    }
+    const players = playersIn(rows).slice(0, 8);
+    const boxes = players.map(({ name, games }) => el('label', { class: 'check' },
+      el('input', { type: 'checkbox', value: name, checked: names().some((n) => n.toLowerCase() === name.toLowerCase()) }),
+      el('span', {}, name, el('span', { class: 'muted' }, ` in ${plural(games, 'game')}`))));
+    return [
+      el('h2', {}, 'Which of these are you?'),
+      el('p', {}, 'Choose more than one if your name differs between sites.'),
+      ...boxes,
+      el('div', { class: 'actions' }, button('Save', () => {
+        memory.set('names', boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value));
+        choosing = false;
+        draw();
+      }, 'button strong')),
+    ];
+  }
+  const whoLine = () => el('p', { class: 'fine' }, `Counting games by ${names().join(' and ')}. `,
+    button('Not you?', () => ((choosing = true), draw()), 'link'));
+
+  function fewParts({ games }) {
+    return [
+      el('h2', {}, 'Learn from your own mistakes'),
+      el('p', {}, `With ${ENOUGH} reviewed games, the mistakes you repeat start to show. You get a short lesson on the costliest one, from your own positions.`),
+      el('div', {
+        class: 'bar', role: 'progressbar', 'aria-label': 'Reviewed games', 'aria-valuemin': '0', 'aria-valuemax': String(ENOUGH),
+        'aria-valuenow': String(games), style: `--part:${games / ENOUGH}`,
+      }, el('i', {})),
+      el('p', {}, el('b', {}, `${games} of ${ENOUGH}`), ` games reviewed. ${plural(ENOUGH - games, 'game')} to go.`),
+      whoLine(),
+    ];
+  }
+
+  function trendText({ trend }) {
+    if (!trend || trend.now === trend.before) return '';
+    const times = (n) => ['never', 'once', 'twice'][n] ?? `${n} times`;
+    return ` In your latest 10 games it happened ${times(trend.now)}, in the 10 before ${times(trend.before)}.`;
+  }
+  function leakParts(found) {
+    const { games, patterns, others, calm } = found;
+    const [first, ...rest] = patterns;
+    const work = (pattern) => onLesson({ pattern, calm, names: names(), memory, history: history() });
+    if (!first) {
+      return [
+        el('h2', {}, 'No habit stands out yet'),
+        el('p', {}, `None of the mistakes in your ${games} games keeps coming back often enough to call it one. More games may show it.`),
+        whoLine(),
+      ];
+    }
+    const { title, about } = THEMES[first.theme];
+    const common = first.common ? ` Most often it was ${first.common.name}.` : '';
+    return [
+      el('p', { class: 'fine kicker' }, `Your biggest leak in ${games} games`),
+      el('h2', {}, title),
+      el('p', {}, about),
+      el('p', {}, el('b', {}, `${plural(first.slips.length, 'time')} in ${plural(first.games, 'game')}.`), common + trendText(first)),
+      el('div', { class: 'actions' }, button('Start the lesson', () => work(first), 'button strong')),
+      rest.length ? el('h3', {}, 'Also worth your time') : null,
+      rest.length ? el('ul', { class: 'habits' }, ...rest.map((p) => el('li', {},
+        el('span', {}, THEMES[p.theme].title, el('span', { class: 'muted' }, ` ${plural(p.slips.length, 'time')} in ${plural(p.games, 'game')}`)),
+        button('Practice', () => work(p))))) : null,
+      others ? el('p', { class: 'fine' }, `${plural(others, 'other mistake')} did not fit any of these.`) : null,
+      whoLine(),
+    ].filter(Boolean);
+  }
+
+  let shown = null;
+  /** Redrawn only when it says something else, because the queue reports many times a second. */
+  function drawHabits() {
+    const box = $('habits');
+    const some = rows.length > 1;
+    const found = some && names().length && !choosing ? report(rows, names()) : null;
+    const kind = !some ? null : !found ? 'who' : found.games < ENOUGH ? 'few' : 'leak';
+    const text = JSON.stringify([kind, choosing, names(), kind === 'who' ? playersIn(rows) : [found?.games, found?.patterns, found?.others]]);
+    if (text === shown) return;
+    shown = text;
+    box.hidden = !kind;
+    box.replaceChildren(...(kind ? { who: whoParts, few: () => fewParts(found), leak: () => leakParts(found) }[kind]() : []));
+  }
   function draw() {
     drawQueue();
+    drawHabits();
   }
 
   return {
@@ -194,6 +324,7 @@ export function learning({ history, queue, onGames }) {
       importing = null;
       queue.clear();
       rows = [];
+      choosing = false;
       memory = user && memoryFor(user.id);
       $('chesscom').value = memory?.get('chesscom') ?? '';
       tell('');
@@ -219,6 +350,7 @@ export function learning({ history, queue, onGames }) {
     removedAll() {
       rows = [];
       queue.clear();
+      memory.set('progress', undefined); // It is about positions that are gone.
       draw();
     },
   };
