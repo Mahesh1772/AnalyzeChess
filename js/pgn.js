@@ -81,6 +81,22 @@ function normalise(pgn, headers) {
   return { text: tags + moves, moves };
 }
 
+/** One move as the rest of the site knows it, from a chess.js move. */
+export const plyFrom = (m, i) => ({
+  index: i,
+  san: m.san,
+  uci: m.from + m.to + (m.promotion ?? ''),
+  from: m.from,
+  to: m.to,
+  captured: m.captured,
+  promotion: m.promotion,
+  color: m.color,
+  moveNumber: Number(m.before.split(' ')[5]),
+  fenBefore: m.before,
+  fenAfter: m.after,
+  legalMoves: new Chess(m.before).moves().length,
+});
+
 export function parseGame(pgn) {
   const trimmed = pgn.trim();
   if (!trimmed) throw new PgnError('Paste a game first.');
@@ -108,20 +124,7 @@ export function parseGame(pgn) {
   if (!history.length) throw new PgnError('No moves found. Paste the full PGN, including the moves.');
 
   const startFen = history[0].before;
-  const plies = history.map((m, i) => ({
-    index: i,
-    san: m.san,
-    uci: m.from + m.to + (m.promotion ?? ''),
-    from: m.from,
-    to: m.to,
-    captured: m.captured,
-    promotion: m.promotion,
-    color: m.color,
-    moveNumber: Number(m.before.split(' ')[5]),
-    fenBefore: m.before,
-    fenAfter: m.after,
-    legalMoves: new Chess(m.before).moves().length,
-  }));
+  const plies = history.map(plyFrom);
 
   return {
     headers,

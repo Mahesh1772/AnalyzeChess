@@ -87,6 +87,13 @@ export function judge(game, evals, isBook = () => false, book = bookMoves(game, 
   });
 }
 
+/** An engine's answer, as the review keeps it. */
+export function evalFrom(found, pass) {
+  // Prefer the line for the move the engine finally settled on.
+  const top = found.lines.find((l) => l.pv[0] === found.best) ?? found.lines[0];
+  return { score: top.score, best: top.pv[0], lines: found.lines, depth: top.depth, pass };
+}
+
 /** Hand out jobs to the engines until none are left. */
 async function runAll(engines, jobs, work) {
   let next = 0;
@@ -110,9 +117,7 @@ export async function review({ game, engines, draft = 80_000, nodes, recheck, is
     const { moves, turn } = positions[i];
     const found = await engine.evaluate({ startFen: game.startFen, moves, turn, nodes: budget });
     signal?.throwIfAborted();
-    // Prefer the line for the move the engine finally settled on.
-    const top = found.lines.find((l) => l.pv[0] === found.best) ?? found.lines[0];
-    evals[i] = { score: top.score, best: top.pv[0], lines: found.lines, depth: top.depth, pass };
+    evals[i] = evalFrom(found, pass);
   };
   const shiftAt = (i) => Math.abs(winPercent(evals[i].score) - winPercent(evals[i + 1].score));
   /** Positions on either side of every move that needs the deeper look. */

@@ -76,12 +76,13 @@ export class Engine {
    * Search one position. Moves are sent from the start of the game so the
    * engine knows about repetitions. Memory is cleared first, so the same game
    * gets the same answer every time. (With several threads, nearly the same.)
+   * `keep` holds on to it, so a longer look at the same position picks up from the last.
    */
-  async evaluate({ startFen, moves, turn, nodes }) {
+  async evaluate({ startFen, moves, turn, nodes, keep = false }) {
     const best = new Map();
     const position = `position fen ${startFen}${moves.length ? ` moves ${moves.join(' ')}` : ''}`;
     const done = await this.ask(
-      ['ucinewgame', position, `go nodes ${nodes}`],
+      [...(keep ? [] : ['ucinewgame']), position, `go nodes ${nodes}`],
       (l) => l.startsWith('bestmove'),
       (l) => {
         const info = parseInfo(l);

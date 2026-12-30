@@ -15,6 +15,11 @@ Then open http://localhost:8000. Opening `index.html` directly from the folder d
 
 To put it online, upload the folder to any static host, such as GitHub Pages. There is no build step.
 
+## While reviewing
+
+- **Try your own moves**: move any piece, at any point in the game or in an engine line. The bar, the label and the
+  explanation follow your move, next to what happened in the game. Escape goes back.
+
 ## How a review works
 
 1. `js/pgn.js` reads the PGN and lists every position.
@@ -24,6 +29,7 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 3. `js/score.js` turns engine scores into winning chances. The chances a move gave away decide its label and the accuracy.
 4. `js/tactics.js` checks whether a piece was really sacrificed, and whether a move was an obvious one.
 5. `js/explain.js` writes the reasons, using only what the engine's lines show (mates, material won or lost).
+6. `js/explore.js` runs one more small engine for the moves you try yourself.
 
 ### Labels
 
@@ -85,7 +91,6 @@ This needs Node.js, but has nothing to install. `test/review.test.js` runs the r
 
 ## Not included yet
 
-- Trying your own moves on the board
 - The "Tricky" label
 - Importing games by username
 - Chess960 and other variants
