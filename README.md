@@ -21,6 +21,8 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
   explanation follow your move, next to what happened in the game. Escape goes back.
 - **The bar beside the board** shows who is better. The orange mark is where it stood one move earlier.
 - **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
+- **Voice** reads each explanation aloud. It is off until you choose one from the speech button: the device's own
+  voice, or a more natural one that is downloaded once (21 MB). Both run on your device.
 - **From chess.com**: the Chrome extension in `extension/` offers a review when your game ends. See its README.
 
 ## How a review works
@@ -85,6 +87,14 @@ extra headers, which hosts like GitHub Pages can't send, so `sw.js` adds them. T
 this. Where it isn't possible, Maximum falls back to two single-threaded engines, at about half the speed. With several
 threads, repeated reviews of the same game can differ very slightly.
 
+### The natural voice
+
+[Kitten TTS 2 Nano](https://huggingface.co/KittenML/kitten-tts-2-nano), run by `js/voice-worker.js` away from the page.
+The model comes from Hugging Face and its runtime from jsDelivr, both checked against known fingerprints and kept by the
+browser. It makes speech four to five times faster than it is spoken on a laptop processor (i7-1255U). Kokoro only just
+keeps up with speech there, and the smallest Qwen3-TTS is a download of about 2 GB, so neither is used. The device's
+voice fills in while it loads, or if it can't be downloaded. Voices that send the text to a server are never used.
+
 ## Tests
 
 ```
@@ -106,4 +116,7 @@ GPL-3.0 (see `LICENSE`), as required by the engine and board it includes:
 - [Stockfish](https://stockfishchess.org), through [Stockfish.js](https://github.com/nmrugg/stockfish.js) 19.0.2, GPL-3.0
 - [Chessground](https://github.com/lichess-org/chessground) 10.5.0, the board and pieces, GPL-3.0
 - [chess.js](https://github.com/jhlywa/chess.js) 1.4.0, BSD-2-Clause
+- [Kitten TTS 2 Nano](https://github.com/KittenML/KittenTTS), the natural voice, Apache-2.0
+- [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, which runs it, MIT
+- [phonemizer.js](https://github.com/xenova/phonemizer.js), with eSpeak NG inside, Apache-2.0 and GPL-3.0
 - [Lichess openings list](https://github.com/lichess-org/chess-openings), CC0

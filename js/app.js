@@ -10,6 +10,7 @@ import { phrase, tile, tileMarkup, title } from './labels.js';
 import { estimator, reviewClock, timeLeft } from './eta.js';
 import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
 import { soundFor, sounds } from './sound.js';
+import { voice, VOICES } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -239,6 +240,7 @@ function showSetup() {
   state.run = null;
   state.status = 'idle';
   setAuto(null);
+  hush();
   lookout?.close();
   lookout = null;
   closePromotion();
@@ -519,6 +521,7 @@ function tick() {
     return again(550);
   }
   if (state.auto === 'play') {
+    if (talking()) return again(300);
     if (state.at >= n) {
       setAuto(null);
       return render();
@@ -527,7 +530,7 @@ function tick() {
     return again(1300);
   }
   if (state.auto !== 'tour') return;
-  if (busyReading()) return again(800);
+  if (busyReading() || talking()) return again(800);
   const next = keyMoments().find((i) => i > toured);
   if (next === undefined) {
     // Been through them all: rest on the overview.
@@ -612,6 +615,7 @@ $('next-error').addEventListener('click', nextError);
 $('flip').addEventListener('click', flip);
 document.addEventListener('keydown', (event) => {
   if ($('review').hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  if ($('voice-menu').matches(':popover-open')) return; // The menu needs the arrow keys and Escape itself.
   if (promoting) return event.key === 'Escape' && cancelPromotion();
   const action = {
     ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => goTo(0), End: () => goTo(Infinity),
@@ -740,7 +744,7 @@ function moved(orig, dest) {
   else tryMove(orig + dest);
 }
 
-// ---------- Sound ----------
+// ---------- Sound and voice ----------
 
 let heard = null; // the moves on the board when it last made a sound
 function hear({ moves, last }) {
@@ -762,6 +766,83 @@ $('sound').addEventListener('click', () => {
   showSound();
 });
 showSound();
+
+let said = null; // which move was last read out, or is about to be
+let saying = 0;
+const talking = () => saying !== 0 || voice.speaking;
+function hush() {
+  clearTimeout(saying);
+  saying = 0;
+  said = null;
+  voice.stop();
+}
+function say(text) {
+  clearTimeout(saying);
+  voice.stop();
+  // Let someone skipping through moves get to the one they want.
+  saying = setTimeout(() => {
+    saying = 0;
+    voice.speak(text);
+  }, 350);
+}
+const spokenText = ({ game, moves, evals }, i) => {
+  const { idea, reasons } = explain({ game, moves, evals, index: i });
+  return [`${game.plies[i].san} ${phrase(moves[i].label)}.`, idea, ...reasons].filter(Boolean).join(' ');
+};
+/** Read out the move on the board, once, when there is something final enough to say. */
+function narrate(here, shown) {
+  if (state.line) return; // Looking at a line doesn't change what is explained.
+  const i = shown.at - 1;
+  const settled = !state.trial || shown.evals[i + 1]?.pass >= 2;
+  const key = i >= 0 && state.auto !== 'replay' ? here.moves.join(' ') : null;
+  if (key === said) return;
+  if (key === null) return hush();
+  if (!shown.moves[i] || !settled) {
+    if (said !== null) hush();
+    return;
+  }
+  said = key;
+  if (state.trial) announce(`${nameOf(i, shown.game)} ${phrase(shown.moves[i].label)}.`);
+  if (voice.kind !== 'off') say(spokenText(shown, i));
+}
+
+function buildVoiceMenu() {
+  $('voice-choices').replaceChildren(...VOICES.map(({ id, name, note }) =>
+    el('label', {},
+      el('input', { type: 'radio', name: 'voice', value: id, onchange: () => chooseVoice(id) }),
+      el('span', {}, el('b', {}, name), note ? ` ${note}` : ''))));
+  showVoice();
+}
+function chooseVoice(id) {
+  voice.choose(id);
+  said = null; // Read the move on the board straight away, as a sample.
+  showVoice();
+  if (document.body.dataset.view === 'review') render();
+}
+let voiceNews = null;
+function showVoice() {
+  const on = voice.kind !== 'off';
+  $('voice').classList.toggle('on', on);
+  $('voice').title = on ? 'Moves are read aloud' : 'Read moves aloud';
+  for (const input of $('voice-choices').querySelectorAll('input')) input.checked = input.value === voice.kind;
+  const { status, part, message } = voiceNews ?? {};
+  const loading = on && status === 'loading';
+  $('voice-status').textContent = !on ? '' : message
+    ?? (loading ? `Downloading the voice${part ? `, ${Math.round(part * 100)}%` : ''}.` : '');
+}
+voice.onState((news) => {
+  voiceNews = news;
+  showVoice();
+});
+$('voice-menu').addEventListener('beforetoggle', (event) => {
+  if (event.newState !== 'open') return;
+  const box = $('voice').getBoundingClientRect();
+  const room = document.documentElement.clientWidth;
+  const width = Math.min(352, room - 16);
+  Object.assign($('voice-menu').style, {
+    width: `${width}px`, top: `${box.bottom + 6}px`, left: `${Math.max(8, Math.min(room - 8, box.right + 60) - width)}px`,
+  });
+});
 
 // ---------- Drawing ----------
 
@@ -963,6 +1044,7 @@ function renderDetail(here, shown) {
   } else {
     shows = ['move', at, moves[i]?.label, evals[i], evals[i + 1], moves[i - 1]?.label, moveIsFresh(i), running()];
   }
+  shows.push(voice.kind !== 'off');
   if (shows.length === painted.length && shows.every((v, k) => v === painted[k])) return;
   const samePlace = shows[0] === painted[0];
   const wasOverview = painted[0] === 'overview' ? new Set(painted.slice(3).filter((v) => typeof v === 'number')) : new Set();
@@ -1016,6 +1098,10 @@ function renderDetail(here, shown) {
       el('div', { class: 'detail-head' },
         tile(move.label),
         el('h2', {}, `${nameOf(i, game)} `, el('span', { class: 'verdict', 'data-label': move.label }, phrase(move.label))),
+        voice.kind === 'off' ? '' : el('button', {
+          type: 'button', class: 'button again', 'data-key': 'again', 'aria-label': 'Read this aloud again', title: 'Read this aloud again',
+          onclick: () => say(spokenText(shown, i)),
+        }, icon('#i-voice')),
         back),
       el('p', { class: 'change' }, el('span', {}, formatScore(evals[i].score)), ' to ', el('b', {}, formatScore(evals[i + 1].score))),
       idea ? el('p', { class: 'idea' }, idea) : '',
@@ -1086,6 +1172,13 @@ function flash(node) {
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+function icon(id) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', id);
+  svg.append(use);
+  return svg;
+}
 /** One square per move, White above Black, in line with the curve. They fill in as the engine works. */
 function buildSquares() {
   const { plies } = state.game;
@@ -1220,6 +1313,7 @@ function render() {
   renderEval(...standing(here, shown));
   renderPlayers(state.game, state.flipped, here.fen);
   renderDetail(here, shown);
+  narrate(here, shown);
   renderMoves();
   renderMap();
   renderSummary();
@@ -1235,6 +1329,7 @@ function render() {
 }
 
 buildBoard();
+buildVoiceMenu();
 preview();
 
 /**
