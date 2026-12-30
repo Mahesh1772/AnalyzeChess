@@ -19,6 +19,7 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
 
 - **Try your own moves**: move any piece, at any point in the game or in an engine line. The bar, the label and the
   explanation follow your move, next to what happened in the game. Escape goes back.
+- **The bar beside the board** shows who is better. The orange mark is where it stood one move earlier.
 
 ## How a review works
 

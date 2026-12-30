@@ -8,7 +8,7 @@ import { startEngines } from './loader.js';
 import { askForThreads } from './threads.js';
 import { phrase, tile, tileMarkup, title } from './labels.js';
 import { estimator, reviewClock, timeLeft } from './eta.js';
-import { branchOf, destsOf, endOf, explorer, isPromotion } from './explore.js';
+import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from './explore.js';
 
 const $ = (id) => document.getElementById(id);
 const SIDE = { w: 'White', b: 'Black' };
@@ -91,7 +91,7 @@ function preview() {
   });
   board.setAutoShapes([]);
   drawn = shaped = '';
-  renderEval(null, false);
+  renderEval(null, null, false);
   previewed = game;
   showRatings();
   $('caption').replaceChildren(
@@ -801,30 +801,47 @@ function renderBoard({ fen, last }, { game, at, moves }) {
   board.setAutoShapes(shapes);
 }
 
-/** Who is better, and by how much. */
-function renderEval(score, flipped = state.flipped) {
+/** Who is better, and by how much. `was` is the score one move earlier, which leaves a mark on the bar. */
+function renderEval(score, was = null, flipped = state.flipped) {
   const bar = $('eval');
   bar.classList.toggle('flipped', flipped);
   bar.classList.toggle('unknown', !score);
   // The number sits at the end of whoever is ahead, where there is room for it.
   bar.classList.toggle('black-ahead', Boolean(score) && winPercent(score) < 50);
   bar.querySelector('.eval-white').style.setProperty('--part', `${score ? winPercent(score) : 50}%`);
+  bar.querySelector('.eval-was').hidden = !score || !was;
+  if (was) bar.querySelector('.eval-was').style.setProperty('--was', `${winPercent(was)}%`);
   bar.querySelector('.eval-text').textContent = score ? formatScore(score) : '';
   bar.setAttribute('aria-label', score ? `Evaluation ${formatScore(score)}` : 'Not evaluated');
 }
 
 function standing(here, { at, evals }) {
-  if (!state.line) return evals[at]?.score;
+  if (!state.line) return [evals[at]?.score, evals[at - 1]?.score];
   // The line's own score stands in until the engine has looked at this very position.
-  return (endOf(here.fen) ?? lookout.get(here.moves))?.score ?? state.line.score;
+  return [(endOf(here.fen) ?? lookout.get(here.moves))?.score ?? state.line.score];
 }
 
+const ROLE = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 const pieceIcon = (role, color) => {
   const box = el('span', { class: 'cg-wrap piece-icon', 'aria-hidden': 'true' });
   box.append(el('piece', { class: `${role} ${color}` }));
   return box;
 };
-function renderPlayers(game = state.game, flipped = state.flipped) {
+/** What a player has taken, and by how many points they are ahead. */
+function takenParts({ pieces, lead }, color) {
+  if (!pieces.length && !lead) return '';
+  const foe = color === 'w' ? 'black' : 'white';
+  return el('span', { class: 'taken' },
+    ...pieces.map((type, i) => {
+      const icon = pieceIcon(ROLE[type], foe);
+      if (i && pieces[i - 1] !== type) icon.classList.add('next-kind');
+      return icon;
+    }),
+    lead ? el('b', { title: 'Ahead by this many points of material' }, `+${lead}`) : '');
+}
+
+function renderPlayers(game = state.game, flipped = state.flipped, fen = null) {
+  const taken = fen && takenBy(game.startFen, fen);
   const top = flipped ? 'w' : 'b';
   for (const [id, color] of [['player-top', top], ['player-bottom', top === 'w' ? 'b' : 'w']]) {
     const rating = game?.headers[`${SIDE[color]}Elo`];
@@ -832,6 +849,7 @@ function renderPlayers(game = state.game, flipped = state.flipped) {
       el('span', { class: `chip ${color}`, 'aria-hidden': 'true' }),
       el('span', { class: 'player-name', title: playerName(color, game) }, playerName(color, game)),
       rating && /\d/.test(rating) ? el('span', { class: 'rating' }, rating) : '',
+      taken ? takenParts(taken[color], color) : '',
     );
   }
 }
@@ -974,6 +992,7 @@ function renderDetail(here, shown) {
         tile(move.label),
         el('h2', {}, `${nameOf(i, game)} `, el('span', { class: 'verdict', 'data-label': move.label }, phrase(move.label))),
         back),
+      el('p', { class: 'change' }, el('span', {}, formatScore(evals[i].score)), ' to ', el('b', {}, formatScore(evals[i + 1].score))),
       reasons.length ? el('p', {}, reasons.join(' ')) : '',
       ...(trial ? trialRows(trial) : []),
       showBetter ? lineRow({
@@ -1171,8 +1190,8 @@ function render() {
   const shown = scene();
   lookAt(here, shown);
   renderBoard(here, shown);
-  renderEval(standing(here, shown));
-  renderPlayers();
+  renderEval(...standing(here, shown));
+  renderPlayers(state.game, state.flipped, here.fen);
   renderDetail(here, shown);
   renderMoves();
   renderMap();

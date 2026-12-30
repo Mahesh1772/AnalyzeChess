@@ -42,6 +42,31 @@ export function endOf(fen) {
   return score && { score, best: null, lines: [], depth: 0, pass: 3 };
 }
 
+const FULL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const countOf = (fen) => {
+  const count = {};
+  for (const ch of fen.split(' ')[0]) count[ch] = (count[ch] ?? 0) + 1;
+  return count;
+};
+
+/** The pieces each side has taken since `startFen`, most valuable first, and how many points it is ahead. */
+export function takenBy(startFen, fen) {
+  const [start, now] = [countOf(startFen), countOf(fen)];
+  const letter = (type, color) => (color === 'w' ? type.toUpperCase() : type);
+  const points = (color) => Object.keys(FULL).reduce((sum, t) => sum + FULL[t] * (now[letter(t, color)] ?? 0), 0);
+  const missing = (type, color) => (start[letter(type, color)] ?? 0) - (now[letter(type, color)] ?? 0);
+  const side = (color, foe) => {
+    // A pawn that became a queen is gone from the board, but nobody took it.
+    const promoted = ['q', 'r', 'b', 'n'].reduce((sum, t) => sum + Math.max(0, -missing(t, foe)), 0);
+    return {
+      pieces: ['q', 'r', 'b', 'n', 'p'].flatMap((t) =>
+        Array(Math.max(0, missing(t, foe) - (t === 'p' ? promoted : 0))).fill(t)),
+      lead: Math.max(0, points(color) - points(foe)),
+    };
+  };
+  return { w: side('w', 'b'), b: side('b', 'w') };
+}
+
 // A first answer comes in a blink, then it sharpens for as long as someone is looking.
 const STEPS = [100_000, 500_000, 2_000_000];
 

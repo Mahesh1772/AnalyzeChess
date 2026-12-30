@@ -144,6 +144,11 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 }
 .eval.flipped .eval-white { clip-path: inset(0 0 calc(100% - var(--part, 50%))); }
 .eval.unknown { opacity: 0.4; }
+/* Where the bar stood one move ago, so the step it took can be seen. */
+.eval-was {
+  position: absolute; inset: calc(100% - var(--was, 50%)) 0 auto; height: 3px; margin-top: -1.5px; background: #e0913a;
+}
+.eval.flipped .eval-was { top: var(--was, 50%); }
 .eval-text {
   position: absolute; inset: auto 0 0.25rem; text-align: center; font-size: 0.72rem; font-weight: 700;
   font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: #261a23;
@@ -158,6 +163,12 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 
 .cg-wrap.piece-icon { flex: none; display: inline-block; width: 1.15rem; height: 1.15rem; }
 .piece-icon piece { width: 100%; height: 100%; }
+.taken { flex: none; display: flex; align-items: center; margin-left: auto; padding-right: 0.15rem; }
+/* The same pieces overlap, so a long list stays short. */
+.taken .black { filter: drop-shadow(0 0 0.8px #fff) drop-shadow(0 0 0.8px #fff); }
+.taken .piece-icon + .piece-icon { margin-left: -0.62rem; }
+.taken .piece-icon + .next-kind { margin-left: -0.2rem; }
+.taken b { margin-left: 0.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Over the board, on the file where the pawn arrives. */
 .promotion { position: absolute; inset: 0; z-index: 20; background: rgb(33 20 31 / 0.45); }
@@ -298,6 +309,8 @@ details p { margin-top: 0.5rem; }
 .detail-head h2 { flex: 1; min-width: 0; }
 .detail-head .button { padding: 0.2rem 0.7rem; font-size: 0.92rem; }
 .verdict { color: var(--word); }
+.change { color: var(--soft); font-variant-numeric: tabular-nums; }
+.change b { color: var(--ink); font-size: 1.1rem; }
 .detail .note { color: var(--soft); font-size: 0.92rem; }
 .line { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: baseline; }
 .line-title { color: var(--soft); font-size: 0.92rem; }

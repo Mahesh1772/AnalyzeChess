@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGame } from '../js/pgn.js';
 import { judge } from '../js/review.js';
-import { branchOf, destsOf, endOf, explorer, isPromotion } from '../js/explore.js';
+import { branchOf, destsOf, endOf, explorer, isPromotion, takenBy } from '../js/explore.js';
 import { OPERA } from './helpers.js';
 
 const opera = parseGame(OPERA);
@@ -43,6 +43,16 @@ test('recognises positions where play is over', () => {
   assert.deepEqual(endOf('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1').score, { cp: 0 }, 'stalemate');
   assert.deepEqual(endOf('7k/8/6K1/8/8/8/8/8 b - - 0 1').score, { cp: 0 }, 'bare kings');
   assert.equal(endOf(START), null);
+});
+
+test('counts what has been taken', () => {
+  assert.deepEqual(takenBy(START, START), { w: { pieces: [], lead: 0 }, b: { pieces: [], lead: 0 } });
+  // After 5... dxe5 a bishop went for a knight and a pawn for a pawn.
+  const even = takenBy(START, opera.plies[9].fenAfter);
+  assert.deepEqual(even, { w: { pieces: ['b', 'p'], lead: 0 }, b: { pieces: ['n', 'p'], lead: 0 } });
+  const promoted = takenBy('7k/P7/8/8/8/8/8/K7 w - - 0 1', 'Q6k/8/8/8/8/8/8/K7 b - - 0 1');
+  assert.equal(promoted.w.lead, 9);
+  assert.deepEqual([promoted.w.pieces, promoted.b.pieces], [[], []], 'nobody took the pawn that promoted');
 });
 
 /** An engine that answers when told to, so the order of work can be watched. */
