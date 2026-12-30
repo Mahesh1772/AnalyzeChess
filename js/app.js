@@ -955,7 +955,9 @@ const latest = latestGame({
     $('form').requestSubmit();
   },
 });
-const learn = learning({ history, queue, openings, onGames: () => loadGames(false), onLesson: openLesson });
+const learn = learning({
+  history, queue, openings, onGames: () => loadGames(false), onNames: () => listed.length && showGames(moreGames), onLesson: openLesson,
+});
 
 /** What a lesson may do with the board and the names beside it. */
 const lesson = lessons({
@@ -1234,7 +1236,7 @@ function choosing(on) {
 }
 /** A game in the list while choosing: all of it is the checkbox. */
 function pickItem(row) {
-  return el('li', {}, el('label', { class: 'open pick' },
+  return el('li', { 'data-outcome': learn.outcome(row) ?? undefined }, el('label', { class: 'open pick' },
     el('input', {
       type: 'checkbox', checked: picked.has(row.id),
       onchange(event) {
@@ -1250,18 +1252,20 @@ function dayText(date) {
   return y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
 }
 const gameNames = (row) => `${row.white ?? 'White'} vs ${row.black ?? 'Black'}`;
+const OUTCOME = { won: 'You won', lost: 'You lost' };
 function gameText(row) {
   const { accuracy } = row;
+  const result = OUTCOME[learn.outcome(row)] ?? resultText({ result: row.result });
   const percent = (n) => (typeof n === 'number' ? n.toFixed(1) : 'n/a');
   return [
     el('b', {}, gameNames(row)),
-    el('span', {}, [resultText({ result: row.result }), dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
+    el('span', {}, [result, dayText(row.played_on), row.opening].filter(Boolean).join(', ') || 'No details'),
     el('span', {}, [DEPTH_NAME[row.depth], accuracy ? `accuracy ${percent(accuracy.w)} and ${percent(accuracy.b)}` : null].filter(Boolean).join(', ')),
   ];
 }
 function gameItem(row) {
   const names = gameNames(row);
-  return el('li', {},
+  return el('li', { 'data-outcome': learn.outcome(row) ?? undefined },
     el('button', { type: 'button', class: 'open', onclick: (event) => openGame(row.id, event.currentTarget) }, ...gameText(row)),
     twice(icon('#i-bin'), 'Delete?', { class: 'delete', 'aria-label': `Delete ${names}`, title: 'Delete this game' }, async () => {
       await history().remove(row.id);

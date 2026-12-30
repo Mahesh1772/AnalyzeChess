@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answered, keyOf, lessonsOf, likelyPlayer, noProgress, oldestOf, playersIn, report, sessionFor, sideIn, THEMES } from '../js/lessons.js';
+import { answered, keyOf, lessonsOf, likelyPlayer, noProgress, oldestOf, outcomeOf, playersIn, report, sessionFor, sideIn, THEMES } from '../js/lessons.js';
 import { setup } from './helpers.js';
 
 /** The habit that one bad move is filed under. */
@@ -63,6 +63,14 @@ test('works out whose games these are', () => {
   assert.equal(sideIn(rows[1], ['ANN']), 'b');
   assert.equal(sideIn(rows[0], ['Zoe']), null);
   assert.equal(sideIn(rows[0], ['Ann', 'Ben']), null, 'both names are theirs');
+});
+
+test('says how a game went for its player', () => {
+  const game = (result) => ({ white: 'Ann', black: 'Ben', result });
+  assert.deepEqual(['1-0', '0-1', '1/2-1/2', '*', null].map((r) => outcomeOf(game(r), ['ann'])), ['won', 'lost', 'drawn', null, null]);
+  assert.deepEqual(['1-0', '0-1'].map((r) => outcomeOf(game(r), ['Ben'])), ['lost', 'won']);
+  assert.equal(outcomeOf(game('1-0'), ['Zoe']), null);
+  assert.equal(outcomeOf(game('1-0'), []), null, 'nobody has said who they are');
 });
 
 test('the oldest games go first: own ones by when they were played, others by when they were saved', () => {

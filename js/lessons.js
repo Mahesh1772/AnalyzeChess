@@ -152,6 +152,12 @@ export function sideIn({ white, black }, names) {
   const [w, b] = [white, black].map((player) => Boolean(player) && names.some((name) => same(name, player)));
   return w === b ? null : w ? 'w' : 'b';
 }
+/** How a game went for someone: 'won', 'lost' or 'drawn'. Null if they weren't in it, or it has no result. */
+export function outcomeOf(row, names) {
+  const side = sideIn(row, names);
+  if (!side) return null;
+  return { '1-0': side === 'w' ? 'won' : 'lost', '0-1': side === 'b' ? 'won' : 'lost', '1/2-1/2': 'drawn' }[row.result] ?? null;
+}
 
 /**
  * The games that go when only `room` are kept, the oldest last. Someone's own games go by

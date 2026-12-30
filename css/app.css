@@ -283,8 +283,14 @@ coords coord:nth-child(odd), coords.black coord:nth-child(even) { color: #fff; }
 .games li:first-child { border-top-width: 1px; border-radius: 5px 5px 0 0; }
 .games li:last-child { border-radius: 0 0 5px 5px; }
 .games li:only-child { border-radius: 5px; }
+/* The rows also say "You won" or "You lost", so the shade is never the only sign. */
+.games [data-outcome="won"] { background: light-dark(color-mix(in oklab, #1f9a52 13%, var(--raised)), color-mix(in oklab, #1f9a52 27%, var(--raised))); }
+.games [data-outcome="lost"] { background: color-mix(in oklab, #d12f45 12%, var(--raised)); }
 .games button { border: 0; background: none; transition: background-color 120ms; }
 .games button:hover:not(:disabled) { background: var(--hover); }
+.games :is([data-outcome="won"], [data-outcome="lost"]) :is(button:not(:disabled), .pick:not(:has(:checked))):hover {
+  background: color-mix(in oklab, var(--ink) 8%, transparent);
+}
 .games .open { flex: 1; min-width: 0; padding: 0.6rem 0.8rem; text-align: left; }
 .games .open > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games .open b { font-weight: 650; }

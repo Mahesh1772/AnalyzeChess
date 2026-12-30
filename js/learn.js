@@ -2,7 +2,7 @@
 import { ImportError, recentGames, usernameIn } from './chesscom.js';
 import { el } from './dom.js';
 import { DEPTH, ROOM, rowFor, unpackEvals } from './history.js';
-import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, oldestOf, playersIn, report, THEMES } from './lessons.js';
+import { ENOUGH, isCurrent, lessonsOf, likelyPlayer, oldestOf, outcomeOf, playersIn, report, THEMES } from './lessons.js';
 import { parseGame } from './pgn.js';
 import { gameFrom, unreviewed } from './queue.js';
 import { judge } from './review.js';
@@ -67,9 +67,10 @@ async function rowOf(pgn) {
  * @param queue     see queue.js
  * @param openings  gives the opening book, or null
  * @param onGames   the list of games has changed
+ * @param onNames   someone said who they are, which decides which games they won
  * @param onLesson  someone wants to work on a habit
  */
-export function learning({ history, queue, openings, onGames, onLesson }) {
+export function learning({ history, queue, openings, onGames, onNames, onLesson }) {
   let rows = []; // every saved game, see overview() in history.js
   let memory = null;
   let importing = null;
@@ -258,8 +259,12 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
   // ---------- Who, and what they keep getting wrong ----------
 
   const names = () => memory?.get('names') ?? [];
+  function setNames(all) {
+    memory.set('names', all);
+    onNames();
+  }
   function addName(name) {
-    if (!names().some((n) => n.toLowerCase() === name.toLowerCase())) memory.set('names', [...names(), name]);
+    if (!names().some((n) => n.toLowerCase() === name.toLowerCase())) setNames([...names(), name]);
   }
   const button = (text, act, kind = 'button') => el('button', { type: 'button', class: kind, onclick: act }, text);
   let choosing = false;
@@ -285,7 +290,7 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
       el('p', {}, 'Choose more than one if your name differs between sites.'),
       ...boxes,
       el('div', { class: 'actions' }, button('Save', () => {
-        memory.set('names', boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value));
+        setNames(boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value));
         choosing = false;
         draw();
       }, 'button strong')),
@@ -366,6 +371,8 @@ export function learning({ history, queue, openings, onGames, onLesson }) {
     refresh,
     draw,
     makeRoom,
+    /** How a game went for whoever is signed in, see outcomeOf() in lessons.js. */
+    outcome: (row) => outcomeOf(row, names()),
     /** The Chess.com name of whoever is signed in, or ''. */
     get username() {
       return memory?.get('chesscom') ?? '';
