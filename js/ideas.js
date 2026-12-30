@@ -734,33 +734,44 @@ function allowsMate(f) {
 
 const TACTICS = new Set(['fork', 'pin', 'skewer', 'discovered', 'double']);
 
+/**
+ * What is wrong with a move, or null: { does, kind }, where kind is one of
+ *   stalemate, mate   the game slips away at once
+ *   loose             a piece can now be taken
+ *   free              an undefended piece was not taken
+ *   missed, allowed   a tactic not played, or handed to the opponent. `tactic` says which.
+ */
 function faultOf({ f, ply, before, after, earlier }) {
   const { me, foe } = f;
   if (!after.score.mated && !after.lines.length && new Chess(ply.fenAfter).isStalemate()) {
-    return `stalemate: ${SIDE[foe]} has no legal move, so the game is drawn`;
+    return { kind: 'stalemate', does: `stalemate: ${SIDE[foe]} has no legal move, so the game is drawn` };
   }
   const had = mateFor(before.score);
-  if (mateFor(after.score) === foe && had !== foe) return allowsMate(f);
-  const lost = hangs(f);
-  if (had === me && mateFor(after.score) !== me) return lost?.does ?? null;
+  if (mateFor(after.score) === foe && had !== foe) {
+    const does = allowsMate(f);
+    return does && { kind: 'mate', does };
+  }
+  const hung = hangs(f);
+  const lost = hung && { kind: 'loose', ...hung };
+  if (had === me && mateFor(after.score) !== me) return lost;
 
   const top = before.lines.find((l) => l.pv[0] === before.best) ?? before.lines[0];
-  if (!top) return lost?.does ?? null;
+  if (!top) return lost;
   const played = materialSwing(ply.fenBefore, [ply.uci, ...f.line], me);
   const best = materialSwing(ply.fenBefore, top.pv, me);
   // The same test explain() uses to say that the better move wins something.
   const recapture = f.previous?.captured && f.previous.to === top.pv[0].slice(2, 4);
   if (!recapture && played && best && best.points - played.points >= 2 && played.points > -2 && best.points >= 2) {
     const missed = purposeOf({ fen: ply.fenBefore, uci: top.pv[0], line: top.pv.slice(1), earlier, score: top.score });
-    if (missed?.kind === 'free') return `${missed.noun} was undefended`;
-    if (TACTICS.has(missed?.kind)) return `there was ${missed.noun}`;
+    if (missed?.kind === 'free') return { kind: 'free', does: `${missed.noun} was undefended` };
+    if (TACTICS.has(missed?.kind)) return { kind: 'missed', tactic: missed.kind, does: `there was ${missed.noun}` };
     // A pawn left behind is beside the point here.
-    return lost?.cost >= 3 ? lost.does : null;
+    return lost?.cost >= 3 ? lost : null;
   }
-  if (lost) return lost.does;
+  if (lost) return lost;
   if (!f.line.length) return null;
   const answer = purposeOf({ fen: ply.fenAfter, uci: f.line[0], line: f.line.slice(1), earlier: [...earlier, ply] });
-  return TACTICS.has(answer?.kind) ? `allows ${answer.noun}` : null;
+  return TACTICS.has(answer?.kind) ? { kind: 'allowed', tactic: answer.kind, does: `allows ${answer.noun}` } : null;
 }
 
 // ---- The sentence ----
@@ -782,16 +793,24 @@ function mateWords(f, before, after) {
   return count === 1 ? 'sets up checkmate next move' : `stays on course for checkmate ${inMoves(count)}`;
 }
 
-function work({ game, evals, moves, index }) {
+/** One move of a game with what the engine said on both sides of it. */
+function moveAt({ game, evals, index }) {
   const ply = game.plies[index];
   const earlier = game.plies.slice(0, index);
   const before = evals[index];
   const after = evals[index + 1];
-  const line = after.lines[0]?.pv ?? [];
-  const move = { fen: ply.fenBefore, uci: ply.uci, line, earlier, score: after.score };
-  const f = look(move);
+  const move = { fen: ply.fenBefore, uci: ply.uci, line: after.lines[0]?.pv ?? [], earlier, score: after.score };
+  return { move, f: look(move), ply, before, after, earlier };
+}
+
+/** What is wrong with a move that is known to be an error, see faultOf. */
+export const faultIn = (where) => faultOf(moveAt(where));
+
+function work({ game, evals, moves, index }) {
+  const at = moveAt({ game, evals, index });
+  const { move, f, before, after } = at;
   if (after.score.mated || mateFor(after.score) === f.me) return mateWords(f, before, after);
-  if (isError(moves[index]?.label)) return faultOf({ f, ply, before, after, earlier });
+  if (isError(moves[index]?.label)) return faultOf(at)?.does ?? null;
   return purposeOf(move)?.does ?? null;
 }
 
