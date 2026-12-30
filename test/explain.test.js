@@ -49,14 +49,14 @@ test('describes how the evaluation moved', () => {
   );
 });
 
-test('says that a move was the engine\'s choice on screen, not aloud', () => {
+test('what only repeats the label is on screen, not aloud', () => {
   const game = parseGame('1. e4 e5 2. Nf3 Nc6 *');
   const evals = (best) => game.plies.map((p, i) => ({
     score: { cp: 30 }, best: best ?? p.uci, depth: 20, pass: 3,
     lines: [{ score: { cp: 30 }, depth: 20, pv: [best ?? p.uci] }, { score: { cp: 20 }, depth: 20, pv: [i % 2 ? 'a7a6' : 'a2a3'] }],
   })).concat({ score: { cp: 30 }, best: 'f1b5', depth: 20, pass: 3, lines: [{ score: { cp: 30 }, depth: 20, pv: ['f1b5'] }] });
-  const about = (index, found) => {
-    const moves = judge(game, found);
+  const about = (index, found, isBook) => {
+    const moves = judge(game, found, isBook);
     return { label: moves[index].label, ...explain({ game, evals: found, moves, index }) };
   };
   const best = about(2, evals());
@@ -64,4 +64,18 @@ test('says that a move was the engine\'s choice on screen, not aloud', () => {
   const excellent = about(2, evals('b1c3'));
   assert.equal(excellent.label, 'excellent');
   assert.deepEqual([excellent.reasons, excellent.aloud], [["Practically as good as the engine's first choice, Nc3."], []]);
+  const book = about(2, evals(), () => true);
+  assert.deepEqual([book.label, book.reasons, book.aloud], ['book', ['A known opening move.'], []]);
+  const slightlyWorse = evals('b1c3');
+  slightlyWorse[2].score = slightlyWorse[2].lines[0].score = { cp: 75 };
+  const good = about(2, slightlyWorse);
+  assert.equal(good.label, 'good');
+  assert.deepEqual([good.reasons.join(' '), good.aloud], ['A reasonable move. Nc3 was a little stronger.', ['Nc3 was a little stronger.']]);
+});
+
+test('a forced move is only called forced once aloud', () => {
+  const game = parseGame('[SetUp "1"]\n[FEN "7k/8/8/8/8/8/6q1/7K w - - 0 1"]\n\n1. Kxg2 *');
+  const evals = [0, 1].map((i) => ({ score: { cp: 0 }, best: i ? 'h8g8' : 'h1g2', depth: 9, pass: 3, lines: [{ score: { cp: 0 }, depth: 9, pv: [i ? 'h8g8' : 'h1g2'] }] }));
+  const { reasons, aloud } = explain({ game, evals, moves: judge(game, evals), index: 0 });
+  assert.deepEqual([reasons, aloud], [['The only legal move.'], []]);
 });

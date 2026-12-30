@@ -142,7 +142,7 @@ export function explain({ game, evals, moves, index }) {
     reasons.push(text);
     aloud.push(text);
   };
-  /** For the screen only. Heard after "is the best move", move after move, it says nothing new. */
+  /** For the screen only: heard right after the label, as in "is a book move", it says nothing new. */
   const show = (text) => reasons.push(text);
   const previous = index > 0 ? moves[index - 1] : null;
   const foeSlipped = previous && ['mistake', 'blunder', 'miss'].includes(previous.label);
@@ -151,9 +151,9 @@ export function explain({ game, evals, moves, index }) {
   if (after.score.mated) {
     say('Checkmate.');
   } else if (move.label === 'book') {
-    say('A known opening move.');
+    show('A known opening move.');
   } else if (move.label === 'forced') {
-    say('The only legal move.');
+    show('The only legal move.');
   } else if (move.label === 'brilliant') {
     if (mateFor(after.score) === me) {
       say(`A sound sacrifice: taking the ${NAME[move.offered]} does not save ${SIDE[foe]}.`);
@@ -175,7 +175,8 @@ export function explain({ game, evals, moves, index }) {
   } else if (move.label === 'excellent') {
     show(`Practically as good as the engine's first choice, ${bestSan}.`);
   } else if (move.label === 'good') {
-    say(`A reasonable move. ${bestSan} was a little stronger.`);
+    show('A reasonable move.');
+    say(`${bestSan} was a little stronger.`);
   }
 
   const allowsMate = !after.score.mated && mateFor(after.score) === foe && mateFor(before.score) !== foe;
