@@ -21,6 +21,7 @@ To put it online, upload the folder to any static host, such as GitHub Pages. Th
   explanation follow your move, next to what happened in the game. Escape goes back.
 - **The bar beside the board** shows who is better. The orange mark is where it stood one move earlier.
 - **Sounds** for moves, captures, castling, checks and promotions. The speaker button turns them off.
+- **From chess.com**: the Chrome extension in `extension/` offers a review when your game ends. See its README.
 
 ## How a review works
 
